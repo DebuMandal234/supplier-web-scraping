@@ -30,12 +30,13 @@ python main.py sync all                   # STEP 2, all suppliers
 python main.py upload all                 # only upload Excel rows without a Shopify ID (no browsing)
 python main.py fix-stock beehive         # set Shopify stock of drafts this program listed, from Excel
 python main.py activate beehive          # set drafts this program listed to ACTIVE + Online Store
+python main.py variant-images flair      # give each colour/size variant of listed products its own photo
 python main.py delete-drafts "Julian Bowen"            # LIST draft products of that vendor (nothing deleted)
 python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them (+ their Excel rows)
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r37**.
+Every start prints `Supplier scraper version ...` – it should say **r38**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -81,7 +82,8 @@ Compare-at price = the supplier's RRP when it is higher. Cost per item = the sup
 Beehive's made-to-order range ("Choose your Colour, Choose your Fabric" – tag `Made to order`) is always
 listed as **DRAFT** for manual editing (`SHOPIFY_DRAFT_TAGS`); everything else is ACTIVE.
 Titles are written in Proper Case ("Anya 150cm Integrated Storage Ottoman Bed White"). The first photo of the
-product (the supplier's main photo) is the product's main photo in Shopify.
+product (the supplier's main photo) is the product's main photo in Shopify, and every colour/size variant gets
+its own photo when the supplier has one (Flair colours, Julian Bowen finishes).
 
 | Setting | Meaning | Default |
 |---|---|---|

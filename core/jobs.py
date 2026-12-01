@@ -388,3 +388,29 @@ def activate(name, sheet, shop):
     log.info("[%s] activate: setting %d listed products to ACTIVE", name, len(ids))
     n = shop.activate(ids)
     log.info("[%s] activate done: %d products ACTIVE", name, n)
+
+
+def fix_variant_images(name, sheet, shop):
+    """Give each colour/size variant of the products THIS program listed its own photo in Shopify
+    (the supplier's photo of that colour, e.g. Flair). Products without separate variant photos are skipped."""
+    done = products = 0
+    for r, d in sheet.rows():
+        pid = str(d.get(SHOPIFY_ID_LABEL) or "").strip()
+        if not pid or not str(d.get(STATUS_LABEL) or "").startswith("listed"):
+            continue
+        p = product_from_row(d)
+        imgs = {(v.get("sku") or "").strip().lower(): v.get("image") for v in p.variants or []
+                if (v.get("sku") or "").strip() and (v.get("image") or "").startswith("http")}
+        if len(p.variants or []) < 2 or not imgs:
+            continue
+        gid = pid if pid.startswith("gid://") else f"gid://shopify/Product/{pid}"
+        try:
+            n = shop.attach_variant_images(gid, imgs)
+        except ShopifyError as e:
+            log.warning("[%s]   %s: %s", name, p.title, str(e)[:150])
+            continue
+        if n:
+            products += 1
+            done += n
+            log.info("[%s]   %d variant photos added: %s", name, n, p.title)
+    log.info("[%s] variant photos: %d variants of %d products got their photo", name, done, products)

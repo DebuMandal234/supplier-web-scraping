@@ -40,7 +40,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-11-27 r37"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-01 r38"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -369,6 +369,28 @@ def cmd_delete_drafts(args):
             sheet.close()
 
 
+def cmd_variant_images(args):
+    """Attach each colour/size variant's own photo to products this program already listed."""
+    from core import jobs
+    from core.shopify import ShopifyError
+    log.info("Supplier scraper version %s - variant photos for listed products", VERSION)
+    shop = _shop()
+    if not shop:
+        return
+    for name in suppliers_from(args.supplier):
+        try:
+            sheet = excel.SupplierSheet(name)
+        except PermissionError as e:
+            log.error("%s", e)
+            return
+        try:
+            jobs.fix_variant_images(name, sheet, shop)
+        except (ShopifyError, KeyboardInterrupt) as e:
+            log.error("[%s] stopped: %s", name, e)
+        finally:
+            sheet.close()
+
+
 def cmd_schedule(args):
     """Create (or replace) the two Windows scheduled tasks."""
     import subprocess
@@ -462,6 +484,10 @@ def main():
     s.add_argument("vendor", help='vendor name as in Shopify, e.g. "Julian Bowen"')
     s.add_argument("--confirm", action="store_true", help="really delete (permanent)")
     s.set_defaults(fn=cmd_delete_drafts)
+
+    s = sub.add_parser("variant-images", help="give each colour/size variant of listed products its own photo")
+    s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")
+    s.set_defaults(fn=cmd_variant_images)
 
     s = sub.add_parser("activate", help="set products this program listed (drafts) to ACTIVE + Online Store")
     s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")

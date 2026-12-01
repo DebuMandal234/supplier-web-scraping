@@ -317,9 +317,20 @@ class ShopifyClient:
             t = (t or "").strip()[:255]
             if t and t.lower() not in [x.lower() for x in tags]:
                 tags.append(t)
-        files = [{"originalSource": u, "contentType": "IMAGE", "alt": p.title[:500]}
-                 for u in list(dict.fromkeys(i for i in list(p.images) + [v.get("image") or "" for v in variants_in]
-                                             if i.startswith("http")))[:250]]   # all photos + variant photos
+        # all photos: the product's photos first (main photo = product photo), then any extra variant photos;
+        # variant photos are always kept (they must be in this list to be attached to their variant)
+        var_imgs = [v.get("image") or "" for v in variants_in if (v.get("image") or "").startswith("http")]
+        urls = list(dict.fromkeys(i for i in list(p.images) if i.startswith("http")))
+        extra = [u for u in dict.fromkeys(var_imgs) if u not in urls]
+        urls = urls[:max(0, 250 - len(extra))] + extra
+        files = [{"originalSource": u, "contentType": "IMAGE", "alt": p.title[:500]} for u in urls[:250]]
+        # each colour/size variant gets its own photo (e.g. Flair: the photo of that colour), when the supplier has one
+        if len(variants) > 1:
+            in_files = set(urls[:250])
+            for var, v in zip(variants, variants_in):
+                img = v.get("image") or ""
+                if img in in_files:
+                    var["file"] = {"originalSource": img, "contentType": "IMAGE", "alt": p.title[:500]}
         meta = [{"namespace": "supplier", "key": "name", "type": "single_line_text_field", "value": supplier_name},
                 {"namespace": "supplier", "key": "source_url", "type": "url", "value": p.url}]
         if p.sku:
@@ -471,6 +482,39 @@ class ShopifyClient:
                     log.warning("Could not delete %s: %s", pid,
                                 "; ".join(e["message"] for e in res.get("userErrors") or []) or "unknown error")
         return deleted
+
+    def attach_variant_images(self, product_id, images_by_sku):
+        """Attach the right photo to each variant of an EXISTING product: the photo must already be one of the
+        product's photos (matched by file name). Returns the number of variants that got a photo."""
+        d = self.gql("query($id: ID!) { product(id: $id) { media(first: 250) { nodes { id "
+                     "... on MediaImage { image { url } } } } variants(first: 250) { nodes { id sku "
+                     "media(first: 1) { nodes { id } } } } } }", {"id": product_id})
+        prod = d.get("product") or {}
+        media = []
+        for m in (prod.get("media") or {}).get("nodes") or []:
+            url = ((m.get("image") or {}).get("url") or "").split("?")[0]
+            if url:
+                media.append((m["id"], url.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()))
+        links = []
+        for v in (prod.get("variants") or {}).get("nodes") or []:
+            src = images_by_sku.get((v.get("sku") or "").strip().lower())
+            if not src or ((v.get("media") or {}).get("nodes")):
+                continue            # no photo for this variant, or it already has one
+            stem = src.split("?")[0].rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+            hit = next((mid for mid, name in media if name == stem), None) or \
+                next((mid for mid, name in media if name.startswith(stem)), None)
+            if hit:
+                links.append({"variantId": v["id"], "mediaIds": [hit]})
+        if not links:
+            return 0
+        d = self.gql("mutation($p: ID!, $m: [ProductVariantAppendMediaInput!]!) { "
+                     "productVariantAppendMedia(productId: $p, variantMedia: $m) { userErrors { field message } } }",
+                     {"p": product_id, "m": links})
+        errs = (d.get("productVariantAppendMedia") or {}).get("userErrors") or []
+        if errs:
+            log.warning("Variant photos for %s: %s", product_id, "; ".join(e["message"] for e in errs)[:300])
+            return 0
+        return len(links)
 
     # ---- ACTIVE products must also be published to a sales channel to be seen in the store
     def publications(self):

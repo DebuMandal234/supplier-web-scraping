@@ -100,6 +100,26 @@ return out;
 MAIN_INFO_CSS = ".product-info-main, [class*=product-info], .ft-buy, main"
 
 
+# Description section of the (Nov 2026) product page: <details class="rk-acc"><summary>Description</summary>
+# <div class="rk-acc__body"> paragraphs, "At a glance" / "What stands out" / "Product data" lists </div>.
+# The trade-account sales line ("Want to stock it? Apply for a Flair Trade account ...") is removed.
+FLAIR_DESC_JS = r"""
+const acc = [...document.querySelectorAll('details.rk-acc, details')].find(dd => {
+  const s = dd.querySelector('summary');
+  return s && /^\s*description\s*$/i.test(s.textContent);
+});
+const body = acc && (acc.querySelector('.rk-acc__body') || acc);
+if (!body) return null;
+const c = body.cloneNode(true);
+c.querySelectorAll('summary, script, style, button, form, a[href*="trade"], [class*=cta]').forEach(e => e.remove());
+c.querySelectorAll('p, li').forEach(e => {
+  if (/apply for a flair trade account|unlock ex-vat pricing|want to stock it/i.test(e.textContent)) e.remove();
+});
+c.querySelectorAll('*').forEach(e => { e.removeAttribute('class'); e.removeAttribute('style'); });
+return {html: c.innerHTML.replace(/\s+/g, ' ').trim(), text: c.innerText.trim()};
+"""
+
+
 class FlairScraper(BaseScraper):
     name = "flair"
     base_url = "https://www.flairbeds.co.uk/"
@@ -305,14 +325,22 @@ class FlairScraper(BaseScraper):
         except (WebDriverException, ValueError, AttributeError):
             pass
 
-        # description: the page's Description section (HTML), JSON-LD text as fallback
-        for css in ("#description .prose", "#description", ".product.attribute.description .value",
-                    "[id*=description] .prose", ".product-description"):
-            html = self._html(css)
-            if html and len(html) > 40:
-                p.description = html
-                p.description_text = self._text(css) or p.description_text
-                break
+        # description: the page's "Description" section with its headings and bullet lists (HTML)
+        try:
+            desc = d.execute_script(FLAIR_DESC_JS) or {}
+        except WebDriverException:
+            desc = {}
+        if desc.get("html") and len(desc["html"]) > 40:
+            p.description = desc["html"]
+            p.description_text = desc.get("text") or p.description_text
+        else:   # older page layout
+            for css in ("#description .prose", "#description", ".product.attribute.description .value",
+                        "[id*=description] .prose", ".product-description"):
+                html = self._html(css)
+                if html and len(html) > 40:
+                    p.description = html
+                    p.description_text = self._text(css) or p.description_text
+                    break
 
         # all product photos (main gallery), full size
         try:

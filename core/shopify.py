@@ -516,6 +516,57 @@ class ShopifyClient:
             return 0
         return len(links)
 
+    def repair_media(self, product_id, image_urls, images_by_sku=None):
+        """Fix photos Shopify could not download ("Media processing failed"): remove the failed ones and add
+        the missing photos again (for Flair from the original-size file instead of the resized cache file),
+        then give variants without a photo their own photo. Returns (fixed, still_processing)."""
+        images_by_sku = images_by_sku or {}
+        d = self.gql("query($id: ID!) { product(id: $id) { title media(first: 250) { nodes { id status "
+                     "... on MediaImage { image { url } } } } variants(first: 250) { nodes { id sku "
+                     "media(first: 1) { nodes { id } } } } } }", {"id": product_id})
+        prod = d.get("product") or {}
+        nodes = (prod.get("media") or {}).get("nodes") or []
+        failed = [m["id"] for m in nodes if m.get("status") == "FAILED"]
+        processing = sum(1 for m in nodes if m.get("status") in ("PROCESSING", "UPLOADED"))
+        if not failed:
+            return 0, processing
+
+        def stem(u):
+            return u.split("?")[0].rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+        have = [stem((m.get("image") or {}).get("url") or "") for m in nodes if m.get("status") != "FAILED"]
+        have = [h for h in have if h]
+        missing = [u for u in dict.fromkeys(list(image_urls) + list(images_by_sku.values()))
+                   if u and not any(h == stem(u) or h.startswith(stem(u)) for h in have)]
+        self.gql("mutation($ids: [ID!]!) { fileDelete(fileIds: $ids) { deletedFileIds userErrors { message } } }",
+                 {"ids": failed})
+        if not missing:
+            return len(failed), processing
+
+        def alt_url(u):   # Flair/Magento: the original file instead of the resized cache copy
+            return re.sub(r"/media/catalog/product/cache/[0-9a-f]+/", "/media/catalog/product/", u)
+        src = {u: alt_url(u) for u in missing}
+        title = (prod.get("title") or "")[:500]
+        media = [{"originalSource": src[u], "mediaContentType": "IMAGE", "alt": title} for u in missing]
+        var_links = []
+        for v in (prod.get("variants") or {}).get("nodes") or []:
+            u = images_by_sku.get((v.get("sku") or "").strip().lower())
+            if u in src and not ((v.get("media") or {}).get("nodes")):
+                var_links.append({"id": v["id"], "mediaSrc": [src[u]]})
+        if var_links:
+            r = self.gql("mutation($p: ID!, $m: [CreateMediaInput!], $v: [ProductVariantsBulkInput!]!) { "
+                         "productVariantsBulkUpdate(productId: $p, media: $m, variants: $v) { "
+                         "userErrors { field message } } }", {"p": product_id, "m": media, "v": var_links})
+            errs = (r.get("productVariantsBulkUpdate") or {}).get("userErrors") or []
+        else:
+            r = self.gql("mutation($p: ProductUpdateInput!, $m: [CreateMediaInput!]) { "
+                         "productUpdate(product: $p, media: $m) { userErrors { field message } } }",
+                         {"p": {"id": product_id}, "m": media})
+            errs = (r.get("productUpdate") or {}).get("userErrors") or []
+        if errs:
+            log.warning("Photo repair for %s: %s", product_id, "; ".join(e["message"] for e in errs)[:300])
+            return 0, processing
+        return len(missing), processing
+
     # ---- ACTIVE products must also be published to a sales channel to be seen in the store
     def publications(self):
         if getattr(self, "_pubs", None) is None:

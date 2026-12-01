@@ -39,6 +39,8 @@ SHOPIFY_PRODUCT_STATUS = os.getenv("SHOPIFY_LISTING_STATUS", "ACTIVE").strip().u
 # products with one of these tags are always listed as DRAFT (they need manual editing before going live).
 # Beehive's "Choose your Colour, Choose your Fabric" range (Special Order / made to order) is tagged "Made to order".
 DRAFT_TAGS = [t.strip().lower() for t in os.getenv("SHOPIFY_DRAFT_TAGS", "Made to order").split(",") if t.strip()]
+# seconds to wait after listing before re-adding photos Shopify failed to download (0 = no check)
+SHOPIFY_PHOTO_CHECK_SECONDS = int(os.getenv("SHOPIFY_PHOTO_CHECK_SECONDS", "60") or 0)
 # sales channels an ACTIVE product is published to (comma separated names as in Shopify); empty = none
 SHOPIFY_PUBLISH_CHANNELS = [c.strip() for c in os.getenv("SHOPIFY_PUBLISH_CHANNELS", "Online Store").split(",")
                             if c.strip()]

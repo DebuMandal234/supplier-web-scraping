@@ -159,6 +159,22 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
         listed = sum(1 for _, d in sheet.rows() if str(d.get(SHOPIFY_ID_LABEL) or "").strip())
         log.info("[%s] STEP 1 DONE: %d new products this run; %d of %d products in the tab are in Shopify",
                  name, new, listed, sheet.count)
+        if new and config.SHOPIFY_PHOTO_CHECK_SECONDS > 0:
+            # Shopify downloads the photos in the background; some downloads fail ("Media processing failed").
+            # Wait a little, then re-add failed photos of the products listed today.
+            today = datetime.now().strftime("%Y-%m-%d")
+            ids = {str(d.get(SHOPIFY_ID_LABEL) or "").strip().rsplit("/", 1)[-1] for _, d in sheet.rows()
+                   if str(d.get(STATUS_LABEL) or "").startswith(f"listed {today}")}
+            ids.discard("")
+            if ids:
+                log.info("[%s] checking the photos of %d products listed today in %d seconds ...", name, len(ids),
+                         config.SHOPIFY_PHOTO_CHECK_SECONDS)
+                try:
+                    import time
+                    time.sleep(config.SHOPIFY_PHOTO_CHECK_SECONDS)
+                    repair_media(name, sheet, shop, only_ids=ids)
+                except (ShopifyError, KeyboardInterrupt) as e:
+                    log.warning("[%s] photo check skipped (%s) - run: python main.py fix-photos %s", name, e, name)
     return scraper, sheet
 
 
@@ -414,3 +430,32 @@ def fix_variant_images(name, sheet, shop):
             done += n
             log.info("[%s]   %d variant photos added: %s", name, n, p.title)
     log.info("[%s] variant photos: %d variants of %d products got their photo", name, done, products)
+
+
+def repair_media(name, sheet, shop, only_ids=None):
+    """Re-add photos Shopify failed to download ("Media processing failed") for products THIS program listed."""
+    fixed = products = waiting = 0
+    for r, d in sheet.rows():
+        pid = str(d.get(SHOPIFY_ID_LABEL) or "").strip()
+        if not pid or not str(d.get(STATUS_LABEL) or "").startswith("listed"):
+            continue
+        if only_ids is not None and pid.rsplit("/", 1)[-1] not in only_ids:
+            continue
+        p = product_from_row(d)
+        imgs = {(v.get("sku") or "").strip().lower(): v.get("image") for v in p.variants or []
+                if (v.get("sku") or "").strip() and (v.get("image") or "").startswith("http")}
+        if len(p.variants or []) < 2:
+            imgs = {}
+        gid = pid if pid.startswith("gid://") else f"gid://shopify/Product/{pid}"
+        try:
+            n, proc = shop.repair_media(gid, p.images or [], imgs)
+        except ShopifyError as e:
+            log.warning("[%s]   %s: %s", name, p.title, str(e)[:150])
+            continue
+        waiting += 1 if proc else 0
+        if n:
+            products += 1
+            fixed += n
+            log.info("[%s]   %d failed photos added again: %s", name, n, p.title)
+    log.info("[%s] photo check: %d failed photos re-added on %d products%s", name, fixed, products,
+             f" ({waiting} products still processing photos - run 'fix-photos' again later)" if waiting else "")

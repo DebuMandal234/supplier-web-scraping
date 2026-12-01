@@ -40,7 +40,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-01 r38"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-01 r39"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -391,6 +391,28 @@ def cmd_variant_images(args):
             sheet.close()
 
 
+def cmd_fix_photos(args):
+    """Re-add photos Shopify failed to download ("Media processing failed") on products this program listed."""
+    from core import jobs
+    from core.shopify import ShopifyError
+    log.info("Supplier scraper version %s - fix failed photos", VERSION)
+    shop = _shop()
+    if not shop:
+        return
+    for name in suppliers_from(args.supplier):
+        try:
+            sheet = excel.SupplierSheet(name)
+        except PermissionError as e:
+            log.error("%s", e)
+            return
+        try:
+            jobs.repair_media(name, sheet, shop)
+        except (ShopifyError, KeyboardInterrupt) as e:
+            log.error("[%s] stopped: %s", name, e)
+        finally:
+            sheet.close()
+
+
 def cmd_schedule(args):
     """Create (or replace) the two Windows scheduled tasks."""
     import subprocess
@@ -484,6 +506,10 @@ def main():
     s.add_argument("vendor", help='vendor name as in Shopify, e.g. "Julian Bowen"')
     s.add_argument("--confirm", action="store_true", help="really delete (permanent)")
     s.set_defaults(fn=cmd_delete_drafts)
+
+    s = sub.add_parser("fix-photos", help="re-add photos Shopify failed to download on listed products")
+    s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")
+    s.set_defaults(fn=cmd_fix_photos)
 
     s = sub.add_parser("variant-images", help="give each colour/size variant of listed products its own photo")
     s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")

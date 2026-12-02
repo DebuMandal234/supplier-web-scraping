@@ -37,7 +37,7 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r41**.
+Every start prints `Supplier scraper version ...` – it should say **r42**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -86,6 +86,9 @@ Flair photos are downloaded by the program and uploaded to Shopify as files (`SH
 because Flair's server blocks fast bursts of photo downloads (Shopify downloads all photos at once and gets
 "Media processing failed"). The program downloads them one at a time (`PHOTO_DOWNLOAD_PAUSE`, 1.5 s) and waits
 15–90 s and retries when Flair refuses.
+Bed-size variants are shown with their size in feet for every supplier (`core/sizes.py`): Double → 4'6 Double,
+King → 5'0 King, Single → 3'0 Single, Small Double → 4'0 Small Double, Superking → 6'0 Superking,
+Small Single → 2'6 Small Single; any other value (colours etc.) stays as the supplier wrote it.
 Titles are written in Proper Case ("Anya 150cm Integrated Storage Ottoman Bed White"). The first photo of the
 product (the supplier's main photo) is the product's main photo in Shopify, and every colour/size variant gets
 its own photo when the supplier has one (Flair colours, Julian Bowen finishes).

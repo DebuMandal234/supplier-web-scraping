@@ -27,6 +27,7 @@ import config
 from core.payload import body_html
 from core.pricing import selling_price
 from core.titles import proper_case
+from core.sizes import display_size
 
 log = logging.getLogger("shopify")
 
@@ -277,8 +278,8 @@ class ShopifyClient:
         option_values = [[] for _ in names]
         variants = []
         for v in variants_in[:2048]:
-            opts = [((v.get("options") or [])[i] if i < len(v.get("options") or []) else "") or "Default"
-                    for i in range(len(names))]
+            opts = [display_size(((v.get("options") or [])[i] if i < len(v.get("options") or []) else "") or "Default")
+                    for i in range(len(names))]   # bed sizes with their size in feet: Double -> 4'6 Double
             for i, o in enumerate(opts):
                 if o not in option_values[i]:
                     option_values[i].append(o)

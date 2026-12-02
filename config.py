@@ -43,6 +43,8 @@ DRAFT_TAGS = [t.strip().lower() for t in os.getenv("SHOPIFY_DRAFT_TAGS", "Made t
 # Flair's server refuses part of Shopify's downloads ("Media processing failed"). "all" = every supplier.
 SHOPIFY_UPLOAD_IMAGES_FOR = [x.strip().lower() for x in os.getenv("SHOPIFY_UPLOAD_IMAGES_FOR", "flair").split(",")
                              if x.strip()]
+# pause (seconds) between two photo downloads from the supplier (Flair blocks fast bursts of photo downloads)
+PHOTO_DOWNLOAD_PAUSE = float(os.getenv("PHOTO_DOWNLOAD_PAUSE", "1.5") or 0)
 # seconds to wait after listing before re-adding photos Shopify failed to download (0 = no check)
 SHOPIFY_PHOTO_CHECK_SECONDS = int(os.getenv("SHOPIFY_PHOTO_CHECK_SECONDS", "60") or 0)
 # sales channels an ACTIVE product is published to (comma separated names as in Shopify); empty = none

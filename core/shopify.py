@@ -398,17 +398,31 @@ class ShopifyClient:
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                               "Chrome/131.0 Safari/537.36",
                 "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+        # Flair limits how many photos one visitor may download in a short time: when the limit is hit, photo
+        # requests just hang. So: one photo at a time with a short pause, and on a refusal/timeout wait longer
+        # (15 s, 30 s, 60 s, 90 s) before trying again.
         last = ""
-        for attempt in range(4):
+        waits = [15, 30, 60, 90]
+        for attempt in range(len(waits) + 1):
+            gap = config.PHOTO_DOWNLOAD_PAUSE - (time.time() - getattr(self, "_last_dl", 0))
+            if gap > 0:
+                time.sleep(gap)
             try:
-                r = self._img_http.get(url, timeout=60, headers={"Referer": url.split("/media/")[0] + "/"})
+                r = self._img_http.get(url, timeout=(15, 45), headers={"Referer": url.split("/media/")[0] + "/"})
                 ctype = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+                self._last_dl = time.time()
                 if r.ok and ctype.startswith("image/") and len(r.content) > 500:
                     return r.content, ctype
                 last = f"HTTP {r.status_code} {ctype} {len(r.content)} bytes"
+                if r.status_code == 404:
+                    break
             except requests.RequestException as e:
+                self._last_dl = time.time()
                 last = str(e)[:100]
-            time.sleep(2 + 3 * attempt)
+            if attempt < len(waits):
+                log.info("  photo download slow/refused by the supplier (%s) - waiting %d s, then retrying",
+                         last[:60], waits[attempt])
+                time.sleep(waits[attempt])
         log.warning("Photo could not be downloaded (%s): %s", last, url)
         return None, None
 

@@ -100,7 +100,7 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
              config.SHOPIFY_PRODUCT_STATUS, config.SHOPIFY_BATCH_SIZE)
     upload_waiting(name, sheet, shop)
 
-    driver = make_driver(config.HEADLESS)
+    driver = make_driver(config.HEADLESS, block_images=getattr(scraper_cls, "block_images", False))
     scraper, pending, new, linked = None, [], 0, 0
     try:
         scraper = scraper_cls(driver)
@@ -324,7 +324,7 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
         return None, sheet
     log.info("[%s] STEP 2: checking price + stock of %d listed products (direct links, no browsing)",
              name, len(todo))
-    driver = make_driver(config.HEADLESS)
+    driver = make_driver(config.HEADLESS, block_images=getattr(scraper_cls, "block_images", False))
     scraper = None
     done = changed = missing = errors = bad_in_row = 0
     try:

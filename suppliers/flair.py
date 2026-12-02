@@ -121,6 +121,7 @@ return {html: c.innerHTML.replace(/\s+/g, ' ').trim(), text: c.innerText.trim()}
 
 
 class FlairScraper(BaseScraper):
+    block_images = True   # don't load photos in the browser: Flair blocks fast bursts of photo downloads
     name = "flair"
     base_url = "https://www.flairbeds.co.uk/"
     login_url = "https://www.flairbeds.co.uk/customer/account/login/"

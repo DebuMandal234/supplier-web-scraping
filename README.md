@@ -37,7 +37,7 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r40**.
+Every start prints `Supplier scraper version ...` – it should say **r41**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -83,7 +83,9 @@ Compare-at price = the supplier's RRP when it is higher. Cost per item = the sup
 Beehive's made-to-order range ("Choose your Colour, Choose your Fabric" – tag `Made to order`) is always
 listed as **DRAFT** for manual editing (`SHOPIFY_DRAFT_TAGS`); everything else is ACTIVE.
 Flair photos are downloaded by the program and uploaded to Shopify as files (`SHOPIFY_UPLOAD_IMAGES_FOR=flair`),
-because Flair's server refuses part of Shopify's own downloads ("Media processing failed").
+because Flair's server blocks fast bursts of photo downloads (Shopify downloads all photos at once and gets
+"Media processing failed"). The program downloads them one at a time (`PHOTO_DOWNLOAD_PAUSE`, 1.5 s) and waits
+15–90 s and retries when Flair refuses.
 Titles are written in Proper Case ("Anya 150cm Integrated Storage Ottoman Bed White"). The first photo of the
 product (the supplier's main photo) is the product's main photo in Shopify, and every colour/size variant gets
 its own photo when the supplier has one (Flair colours, Julian Bowen finishes).

@@ -387,6 +387,96 @@ class ShopifyClient:
             out.append(found)
         return out
 
+    # ---- photos: upload the files ourselves instead of letting Shopify download them from the supplier ----
+    # Shopify downloads photo links in the background; some supplier servers (Flair) refuse part of those
+    # downloads, which shows as "Media processing failed". For the suppliers in SHOPIFY_UPLOAD_IMAGES_FOR the
+    # program downloads every photo itself (with retries) and uploads the file to Shopify (staged upload).
+    def _download(self, url):
+        if not hasattr(self, "_img_http"):
+            self._img_http = requests.Session()
+            self._img_http.headers.update({
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                              "Chrome/131.0 Safari/537.36",
+                "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+        last = ""
+        for attempt in range(4):
+            try:
+                r = self._img_http.get(url, timeout=60, headers={"Referer": url.split("/media/")[0] + "/"})
+                ctype = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+                if r.ok and ctype.startswith("image/") and len(r.content) > 500:
+                    return r.content, ctype
+                last = f"HTTP {r.status_code} {ctype} {len(r.content)} bytes"
+            except requests.RequestException as e:
+                last = str(e)[:100]
+            time.sleep(2 + 3 * attempt)
+        log.warning("Photo could not be downloaded (%s): %s", last, url)
+        return None, None
+
+    def upload_images(self, urls):
+        """Download the photos and upload them to Shopify. Returns {supplier url: Shopify upload url}
+        for every photo that worked (failed ones are left out - the caller keeps the supplier link)."""
+        if not hasattr(self, "_uploaded"):
+            self._uploaded = {}
+        todo = []
+        for u in dict.fromkeys(urls):
+            if u and u not in self._uploaded:
+                data, mime = self._download(u)
+                if data:
+                    name = re.sub(r"[^A-Za-z0-9._-]+", "-", u.split("?")[0].rsplit("/", 1)[-1]) or "photo.jpg"
+                    if "." not in name:
+                        name += "." + mime.split("/")[-1]
+                    todo.append((u, name, mime, data))
+        for k in range(0, len(todo), 50):
+            chunk = todo[k:k + 50]
+            d = self.gql("mutation($input: [StagedUploadInput!]!) { stagedUploadsCreate(input: $input) { "
+                         "stagedTargets { url resourceUrl parameters { name value } } userErrors { field message } } }",
+                         {"input": [{"resource": "IMAGE", "filename": name, "mimeType": mime, "httpMethod": "POST",
+                                     "fileSize": str(len(data))} for _, name, mime, data in chunk]})
+            res = d.get("stagedUploadsCreate") or {}
+            if res.get("userErrors"):
+                log.warning("Shopify photo upload refused: %s",
+                            "; ".join(e["message"] for e in res["userErrors"])[:200])
+                continue
+            for (u, name, mime, data), t in zip(chunk, res.get("stagedTargets") or []):
+                fields = {p["name"]: p["value"] for p in t.get("parameters") or []}
+                for attempt in range(3):
+                    try:
+                        r = requests.post(t["url"], data=fields, files={"file": (name, data, mime)}, timeout=120)
+                        if r.status_code in (200, 201, 204):
+                            self._uploaded[u] = t["resourceUrl"]
+                            break
+                        err = f"HTTP {r.status_code}"
+                    except requests.RequestException as e:
+                        err = str(e)[:100]
+                    time.sleep(3)
+                else:
+                    log.warning("Photo upload to Shopify failed (%s): %s", err, u)
+        return {u: self._uploaded[u] for u in urls if u in self._uploaded}
+
+    def _self_host_images(self, inp):
+        """Replace the supplier photo links in a productSet input by photos uploaded to Shopify."""
+        urls = [f["originalSource"] for f in inp.get("files") or [] if f.get("originalSource")]
+        if not urls:
+            return
+        try:
+            m = self.upload_images(urls)
+        except ShopifyError as e:     # e.g. no permission for uploads: keep the links (old behaviour)
+            log.warning("Photo upload not possible (%s) - Shopify will download the photos itself", str(e)[:120])
+            return
+        for f in inp.get("files") or []:
+            f["originalSource"] = m.get(f["originalSource"], f["originalSource"])
+        for v in inp.get("variants") or []:
+            if v.get("file"):
+                v["file"]["originalSource"] = m.get(v["file"]["originalSource"], v["file"]["originalSource"])
+        if len(m) < len(set(urls)):
+            log.info("  %d of %d photos uploaded; the rest are left as links", len(m), len(set(urls)))
+
+    def product_input_hosted(self, p):
+        inp = self.product_input(p)
+        if p.supplier in config.SHOPIFY_UPLOAD_IMAGES_FOR or "all" in config.SHOPIFY_UPLOAD_IMAGES_FOR:
+            self._self_host_images(inp)
+        return inp
+
     def create_products(self, products):
         """Create up to SHOPIFY_BATCH_SIZE products (ACTIVE or DRAFT) in ONE API call (one aliased productSet per product).
         Products already in Shopify are linked, not created again.
@@ -399,7 +489,7 @@ class ShopifyClient:
                 results[i] = (pid, "already in Shopify - linked")
             else:
                 try:
-                    todo.append((i, self.product_input(p)))
+                    todo.append((i, self.product_input_hosted(p)))
                 except ShopifyError as e:
                     results[i] = (None, f"ERROR: {e}")
         self._create_inputs(todo, results)
@@ -545,6 +635,11 @@ class ShopifyClient:
         def alt_url(u):   # Flair/Magento: the original file instead of the resized cache copy
             return re.sub(r"/media/catalog/product/cache/[0-9a-f]+/", "/media/catalog/product/", u)
         src = {u: alt_url(u) for u in missing}
+        try:      # upload the files ourselves (original first, the link as it was second)
+            up = self.upload_images(list(src.values()) + [u for u in missing if src[u] != u])
+            src = {u: up.get(src[u]) or up.get(u) or src[u] for u in missing}
+        except ShopifyError as e:
+            log.warning("Photo upload not possible (%s) - Shopify will download the photos itself", str(e)[:120])
         title = (prod.get("title") or "")[:500]
         media = [{"originalSource": src[u], "mediaContentType": "IMAGE", "alt": title} for u in missing]
         var_links = []
@@ -647,7 +742,7 @@ class ShopifyClient:
                    product { id }
                    userErrors { field message code }
                  } }"""
-        res = self.gql(m, {"input": self.product_input(p)})["productSet"]
+        res = self.gql(m, {"input": self.product_input_hosted(p)})["productSet"]
         if res["userErrors"]:
             raise ShopifyError("; ".join(f"{'.'.join(map(str, e.get('field') or []))}: {e['message']}"
                                          for e in res["userErrors"])[:500])

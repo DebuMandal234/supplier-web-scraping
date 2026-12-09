@@ -12,7 +12,8 @@ SUPPLIER_NAMES = {  # name shown in Shopify (vendor tag + collection)
     "julian_bowen": "Julian Bowen", "flair": "Flair", "gfw": "GFW",
 }
 
-HEADLESS = os.getenv("HEADLESS", "false").lower() == "true"
+# no browser window: always on a server without a screen (Linux without DISPLAY), otherwise HEADLESS=true in .env
+HEADLESS = os.getenv("HEADLESS", "").lower() == "true" or (os.name != "nt" and not os.getenv("DISPLAY"))
 PAGE_DELAY = float(os.getenv("PAGE_DELAY", "2"))
 MAX_PAGES = int(os.getenv("MAX_PAGES", "20000"))  # safety cap on pages visited per supplier
 SAVE_EVERY = max(1, int(os.getenv("SAVE_EVERY", "1")))  # write to Excel after every N products

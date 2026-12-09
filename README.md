@@ -37,7 +37,7 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r42**.
+Every start prints `Supplier scraper version ...` – it should say **r43**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -181,3 +181,30 @@ Please check each supplier allows you to copy their images and descriptions to y
 | a row's "Shopify status" says ERROR | it is retried on the next `list` / `upload`; send Claude the message if it repeats |
 | "the website rejected the login" | supplier email/password in `.env` is wrong or locked |
 | "Cannot open ... Close it in Excel" | close the Excel file and run again |
+
+
+## Running on a Linux server (Hostinger VPS, Ubuntu 24.04)
+
+The server runs 24x7; the jobs start by themselves (cron starts automatically when the server boots).
+
+1. Copy the whole project folder to the server, **including `.env` and `Supplier Data.xlsx`**
+   (e.g. to `/root/WebScraping`).
+2. One-time setup (Python, Google Chrome, UK time zone, packages, scheduler):
+   ```
+   cd /root/WebScraping
+   bash setup_vps.sh
+   ```
+3. Test:
+   ```
+   .venv/bin/python main.py shopify-check
+   .venv/bin/python main.py list gfw --limit 5        # and each other supplier
+   ```
+4. Schedule (STEP 1 every Sunday 02:00, STEP 2 every day 06:00, UK time):
+   ```
+   .venv/bin/python main.py schedule
+   ```
+   Each scheduled run goes through `run_job.sh`: never two runs at once, one automatic retry 20 minutes later
+   when a run ends with errors, one log file per run in `data/logs/` (kept 60 days).
+   See the jobs: `crontab -l`. Latest log: `ls -t data/logs | head` then `tail -50 data/logs/<file>`.
+
+On a server Chrome always runs without a window (headless).

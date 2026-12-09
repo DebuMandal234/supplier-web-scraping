@@ -37,10 +37,22 @@ from core import excel
 from core.driver import make_driver
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+
+
+class _ErrorCounter(logging.Handler):
+    """Counts ERROR lines, so a scheduled run can report failure (exit code 1) and be retried."""
+    errors = 0
+
+    def emit(self, record):
+        if record.levelno >= logging.ERROR:
+            _ErrorCounter.errors += 1
+
+
+logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-02 r42"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-09 r43"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -413,10 +425,55 @@ def cmd_fix_photos(args):
             sheet.close()
 
 
+def _schedule_linux(args, here, logs):
+    """Linux server (VPS): two cron jobs, run through run_job.sh (no overlapping runs, one retry, logs).
+    cron starts by itself when the server boots, so the jobs keep running after a restart."""
+    import subprocess
+    job = os.path.join(here, "run_job.sh")
+    os.chmod(job, 0o755)
+    lh, lm = args.list_time.split(":")
+    sh, sm = args.sync_time.split(":")
+    begin, end = "# >>> supplier scraper >>>", "# <<< supplier scraper <<<"
+    block = "\n".join([
+        begin,
+        f"{int(lm)} {int(lh)} * * 0 {job} list all",
+        f"{int(sm)} {int(sh)} * * * {job} sync all",
+        end])
+    old = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+    keep, skip = [], False
+    for line in old.splitlines():
+        if line.strip() == begin:
+            skip = True
+        elif line.strip() == end:
+            skip = False
+        elif not skip:
+            keep.append(line)
+    new = "\n".join([l for l in keep if l.strip()] + [block]) + "\n"
+    r = subprocess.run(["crontab", "-"], input=new, text=True, capture_output=True)
+    if r.returncode != 0:
+        log.error("Could not install the cron jobs: %s", (r.stderr or r.stdout).strip())
+        return
+    log.info("Scheduled on this server (server time %s):", time_zone())
+    log.info("  STEP 1 list all : every Sunday at %s", args.list_time)
+    log.info("  STEP 2 sync all : every day at %s", args.sync_time)
+    log.info("Logs: %s  (one file per run). See the jobs with: crontab -l", logs)
+
+
+def time_zone():
+    try:
+        return open("/etc/timezone").read().strip()
+    except OSError:
+        return os.getenv("TZ", "local")
+
+
 def cmd_schedule(args):
-    """Create (or replace) the two Windows scheduled tasks."""
+    """Create (or replace) the scheduled runs: Windows Task Scheduler on a PC, cron on a Linux server."""
     import subprocess
     here = os.path.dirname(os.path.abspath(__file__))
+    if os.name != "nt":
+        logs = os.path.join(config.DATA_DIR, "logs")
+        os.makedirs(logs, exist_ok=True)
+        return _schedule_linux(args, here, logs)
     py = os.path.join(here, ".venv", "Scripts", "python.exe")
     if not os.path.exists(py):
         py = sys.executable
@@ -522,7 +579,7 @@ def main():
     s = sub.add_parser("shopify-check", help="test the Shopify connection and permissions")
     s.set_defaults(fn=cmd_shopify_check)
 
-    s = sub.add_parser("schedule", help="create the Windows tasks: list every Sunday, sync every day")
+    s = sub.add_parser("schedule", help="schedule: list every Sunday, sync every day (Windows tasks or Linux cron)")
     s.add_argument("--list-time", default="02:00", help="Sunday start time for STEP 1 (default 02:00)")
     s.add_argument("--sync-time", default="06:00", help="daily start time for STEP 2 (default 06:00)")
     s.set_defaults(fn=cmd_schedule)
@@ -532,6 +589,7 @@ def main():
 
     args = ap.parse_args()
     args.fn(args)
+    return 1 if _ErrorCounter.errors else 0
 
 
 if __name__ == "__main__":

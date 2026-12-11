@@ -183,28 +183,39 @@ Please check each supplier allows you to copy their images and descriptions to y
 | "Cannot open ... Close it in Excel" | close the Excel file and run again |
 
 
-## Running on a Linux server (Hostinger VPS, Ubuntu 24.04)
+## Running on a Linux server (Hostinger VPS, Ubuntu 26.04 LTS)
 
 The server runs 24x7; the jobs start by themselves (cron starts automatically when the server boots).
+The code comes from GitHub. **`.env`, `Supplier Data.xlsx`, `access token.txt` and `data/` are never in GitHub**
+(`.gitignore`), so `git pull` never touches them.
 
-1. Copy the whole project folder to the server, **including `.env` and `Supplier Data.xlsx`**
-   (e.g. to `/root/WebScraping`).
-2. One-time setup (Python, Google Chrome, UK time zone, packages, scheduler):
+1. Give the server read access to the GitHub repo (deploy key), on the server:
    ```
+   ssh-keygen -t ed25519 -C "vps" -N "" -f ~/.ssh/id_ed25519
+   cat ~/.ssh/id_ed25519.pub
+   ```
+   GitHub → repo **supplier-web-scraping → Settings → Deploy keys → Add deploy key**: paste it, leave
+   "Allow write access" OFF.
+2. Get the code and set up the server (Python, Google Chrome, UK time zone, packages, scheduler):
+   ```
+   git clone git@github.com:DebuMandal234/supplier-web-scraping.git /root/WebScraping
    cd /root/WebScraping
    bash setup_vps.sh
    ```
-3. Test:
+3. Put `.env` on the server (`nano .env`, paste, Ctrl+O Enter Ctrl+X) and copy `Supplier Data.xlsx` into
+   `/root/WebScraping` (VS Code Remote-SSH: drag the file into the folder).
+4. Test, then schedule (STEP 1 every Sunday 02:00, STEP 2 every day 06:00, UK time):
    ```
    .venv/bin/python main.py shopify-check
    .venv/bin/python main.py list gfw --limit 5        # and each other supplier
-   ```
-4. Schedule (STEP 1 every Sunday 02:00, STEP 2 every day 06:00, UK time):
-   ```
    .venv/bin/python main.py schedule
    ```
-   Each scheduled run goes through `run_job.sh`: never two runs at once, one automatic retry 20 minutes later
-   when a run ends with errors, one log file per run in `data/logs/` (kept 60 days).
-   See the jobs: `crontab -l`. Latest log: `ls -t data/logs | head` then `tail -50 data/logs/<file>`.
+5. Later updates: `bash update_vps.sh` (= git pull + new packages + shows new settings for .env).
 
+Each scheduled run goes through `run_job.sh`: never two runs at once, one automatic retry 20 minutes later
+when a run ends with errors, one log file per run in `data/logs/` (kept 60 days).
+See the jobs: `crontab -l`. Latest log: `ls -t data/logs | head` then `tail -50 data/logs/<file>`.
 On a server Chrome always runs without a window (headless).
+
+**Only one place may run the scheduled jobs.** Once the server is scheduled, delete the Windows tasks on the PC
+(Task Scheduler → "Supplier scraper - …" → Delete), otherwise both would list the same products.

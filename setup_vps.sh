@@ -9,7 +9,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "== 1/5 system packages"
 apt-get update -y
-apt-get install -y python3 python3-venv python3-pip wget ca-certificates fonts-liberation cron util-linux
+apt-get install -y git python3 python3-venv python3-pip wget ca-certificates fonts-liberation cron util-linux unzip
 
 echo "== 2/5 Google Chrome"
 if ! command -v google-chrome >/dev/null; then
@@ -35,6 +35,7 @@ mkdir -p data/logs
 
 echo
 echo "Setup done. Next:"
+echo "  nano .env                                        (paste your settings - .env is never in GitHub)"
 echo "  .venv/bin/python main.py shopify-check"
 echo "  .venv/bin/python main.py list gfw --limit 5     (and each other supplier)"
 echo "  .venv/bin/python main.py schedule"

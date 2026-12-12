@@ -1,0 +1,174 @@
+# PROJECT.md – Supplier Web Scraping → Shopify (G-Gate Beds)
+
+The full picture of this project: what it is, how it works, where it runs, the decisions taken, and a log of
+every change the owner asked for. **This file is kept up to date with every new request** (see the change
+log at the end). For day-to-day commands see `README.md`.
+
+---
+
+## 1. Goal
+
+G-Gate Beds (Glasgow furniture and bed business, Shopify store `efurnituredirect.myshopify.com`, website
+ggatebeds.co.uk) sells products of UK furniture suppliers. This program:
+
+1. reads every product from the suppliers' trade websites (title, photos, description, specs, variants,
+   trade price, stock),
+2. lists the new ones in Shopify with the shop's own selling price, and
+3. keeps price and stock up to date every day.
+
+The aim is to sell UK-wide with as little manual work as possible. Later: receive Shopify orders through a
+webhook for further automation.
+
+## 2. Suppliers
+
+| Supplier | Site | Login | How it's read | Approx. products |
+|---|---|---|---|---|
+| Beehive | portal.beehivefurniture.co.uk (Shopify store) | yes | portal product feed + Stock Feed API / product pages | ~920 |
+| Birlea | Sana Commerce trade shop | yes | JSON in every page, menu categories | ~655 |
+| Julian Bowen | GOb2b trade shop | yes | shop's own data services (`jb_product.js`) | ~875 |
+| Flair | trade website | yes | category pages, own option data | – |
+| GFW | public Salsify catalogue | no | JSON API | ~590 |
+
+Code: one file per supplier in `suppliers/` (`beehive.py`, `birlea.py`, `julian_bowen.py` + `jb_product.js`,
+`flair.py`, `gfw.py`). Supplier logins are only in `.env`.
+
+## 3. The two jobs
+
+| Job | Command | Schedule (UK time) | What it does |
+|---|---|---|---|
+| STEP 1 – list | `main.py list all` | every **Sunday 02:00** | browses supplier sites, saves new products to the database, lists them in Shopify in batches of 20 (one API call per batch), ACTIVE and published to the Online Store; then checks photos after 60 s and re-adds failed ones |
+| STEP 2 – sync | `main.py sync all` | **every day 06:00** | no browsing: opens each listed product by its link, reads price + stock, sends only the changes to Shopify |
+
+`--limit N` = stop after N products that are **new to Shopify** (for tests).
+No duplicates: a product whose link/SKU is already known is skipped; one whose SKU is already in Shopify is
+linked, not created again.
+
+## 4. Business rules
+
+**Price** = (X + 20% VAT + delivery charge) × 1.35, rounded **up** to …9.99 (X = supplier trade price).
+- Delivery charge: big items (sofa, bed, wardrobe, mattress, dining set …) £80; otherwise by weight
+  ≤15 kg £40, ≤25 kg £50, ≤35 kg £60, ≤50 kg £70, heavier £80; no weight: medium furniture £60, small £40.
+- Alternative `PRICE_MARGIN_ON=supplier_price` (margin on X only).
+- Compare-at = supplier RRP when higher; cost per item = supplier price. Every variant priced separately.
+
+**Listing**
+- Status **ACTIVE**, published to the **Online Store** sales channel.
+- Exception: Beehive's made-to-order range ("Choose your Colour, Choose your Fabric", tag `Made to order`,
+  e.g. the Zara sofas) is listed as **DRAFT** on purpose, for manual checking (`SHOPIFY_DRAFT_TAGS`).
+- Titles in Proper Case. The supplier's main photo is the first photo. Each colour/size variant gets its
+  own photo where the supplier has one (Flair, Julian Bowen).
+- Bed sizes renamed for every supplier: Small Single → 2'6 Small Single, Single → 3'0 Single,
+  Small Double → 4'0 Small Double, Double → 4'6 Double, King → 5'0 King, Superking → 6'0 Superking
+  (synonyms King Size / Super King accepted). Anything else (colours) unchanged.
+- Product type = most specific supplier category; vendor = supplier (or brand); supplier metafields kept.
+
+**Stock**: exact numbers where the supplier shows them; "in stock" without a number = 5; back order = 0;
+a product missing from the supplier site for 2 daily runs in a row → 0 (never deleted).
+
+**Photos (Flair)**: Flair blocks fast bursts of photo downloads, so the program downloads them itself, one
+every 1.5 s (back-off 15/30/60/90 s), and uploads them to Shopify (staged uploads). The browser doesn't load
+photos for Flair.
+
+**Safety**
+- The program only changes products it created. Nothing else in the Shopify account is touched without the
+  owner's permission.
+- Permanent deletes need a preview first and `--confirm`.
+- A supplier whose site can't be read stops its own sync and changes nothing.
+
+## 5. Architecture
+
+```
+main.py            commands (list, sync, activate, fix-photos, schedule, db-check …), version number
+config.py          all settings, read from .env
+core/
+  base.py          common login / browsing for suppliers
+  driver.py        Selenium Chrome: temp profile per run, small cache, cleanup, virtual screen (Xvfb)
+  jobs.py          STEP 1 / STEP 2 and the repair jobs
+  shopify.py       Shopify Admin GraphQL (productSet, publish, staged uploads, variant media …)
+  db.py            MySQL storage, one table per supplier
+  excel.py         storage factory (MySQL or the old Excel file)
+  pricing.py       price formula      sizes.py  bed-size names      titles.py  Proper Case
+  variants.py / variant_sources.py   reading sizes/colours/options
+suppliers/         one scraper per supplier
+webhook_server.py  HTTPS webhook (behind Caddy)
+run_job.sh         wrapper for scheduled runs (lock, retry, logs, cleanup)
+setup_vps.sh / setup_mysql.sh / setup_webhook.sh / update_vps.sh   server scripts
+```
+
+**Shopify**: Admin GraphQL API 2026-10, custom app with client ID + secret (client-credentials token kept in
+`access token.txt`, refreshed automatically). Scopes: write_products, write_inventory, read_locations,
+read_publications, write_publications.
+
+**Storage**: MySQL database `supplier_scraper` (user `scraper`), tables `beehive_products`,
+`birlea_products`, `julian_bowen_products`, `flair_products`, `gfw_products`. Column `shopify_id` links each
+row to its Shopify product. Excel is no longer used; old Excel data was **not** imported (fresh start).
+
+## 6. Where it runs
+
+- **Server**: Hostinger VPS KVM 2 (Ubuntu 26.04 LTS, Düsseldorf), hostname `srv2257757`, runs 24×7.
+  Code in `/root/WebScraping`, cloned from GitHub `DebuMandal234/supplier-web-scraping` with a read-only
+  deploy key.
+- **Chrome on the server**: normal (not headless) Chrome on an invisible virtual screen
+  (`VIRTUAL_DISPLAY=true`, Xvfb), because Birlea refuses headless Chrome (403).
+- **Webhook**: https://ggatebeds.io/webhook → "Pong" (GET/POST), service `supplier-webhook`, Caddy with
+  automatic HTTPS. Domain ggatebeds.io (free first year; auto-renew should be off).
+- **Database access from the PC**: MySQL Workbench, Standard TCP/IP over SSH.
+- **PC** (`C:\Users\USER1\Desktop\WebScraping`): development copy. Old Windows scheduled tasks must be
+  deleted once the server schedule is on.
+- **Secrets**: only in `.env` on the server (and `access token.txt`). Both are in `.gitignore` and never go
+  to GitHub; `git pull` never changes them.
+
+**Updating the server** (always this way):
+```
+cd /root/WebScraping
+git pull
+# plus, only when mentioned: .venv/bin/pip install -r requirements.txt
+#                            systemctl restart supplier-webhook
+#                            a new line in .env
+```
+
+**No garbage**: per-run Chrome profile deleted on exit (cache max 50 MB), leftovers cleaned after 24 h,
+logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clean` after installs.
+
+## 7. Current status (2026-12-12)
+
+- Server set up: Chrome, MySQL, webhook, Shopify connection all OK.
+- Server tests with `--limit 5`: GFW OK, Birlea OK (after the virtual screen fix), Julian Bowen, Flair and
+  Beehive run; Beehive Zara sofas came out as Draft as intended.
+
+**Next**
+- Check the results of the Julian Bowen / Flair / Beehive tests (two Julian Bowen bedsides showed no photo).
+- Turn on the schedule on the server: `.venv/bin/python main.py schedule`; delete the Windows tasks on the PC.
+- Change the log wording "Excel tab" to the database table.
+- Shopify order webhook (e.g. `/shopify/orders`, HMAC check, save orders in MySQL) – what to do with orders
+  is still to be decided.
+
+---
+
+## 8. Change log
+
+Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-12** – Asked for this `PROJECT.md` with the full project details, kept up to date with every new
+  request.
+- **2026-12-12** – README note: why Beehive made-to-order products (Zara sofas) are Draft.
+- **2026-12-12 (r49)** – Run Chrome non-headless but hidden on the server: `VIRTUAL_DISPLAY=true` starts an
+  invisible Xvfb screen; `setup_vps.sh` installs xvfb. Fixed Birlea's 403 on the server.
+- **2026-12-12 (r48)** – Login waits longer for the password field (`LOGIN_FORM_WAIT`).
+- **2026-12-12 (r47)** – No garbage on the server: temp Chrome profile per run, small cache, cleanup of
+  leftovers, logs and debug files.
+- **2026-12-12 (r46)** – One MySQL table per supplier (instead of one `products` table).
+- **2026-12-12 (r45)** – Webhook endpoint https://ggatebeds.io/webhook → "Pong" (Caddy + systemd).
+- **2026-12-12 (r44)** – MySQL storage instead of Excel (`STORAGE=mysql`); no import of old Excel data.
+- **Server deployment** – Hostinger KVM 2, GitHub deploy key, `.env` only on the server, cron schedule
+  (Sunday 02:00 list, daily 06:00 sync), `run_job.sh` with lock + retry + logs.
+- **Bed-size names** – Double → 4'6 Double etc. for every supplier; colours unchanged.
+- **Flair photos** – downloaded gently by the program and uploaded to Shopify; repair of failed photos
+  after listing (`fix-photos`); Flair description reader updated for the site redesign.
+- **Variant photos** – each colour/size variant gets its own photo (`variant-images`).
+- **Listing status** – ACTIVE + Online Store (not draft); made-to-order Beehive range stays Draft;
+  `activate` command; `SHOPIFY_LISTING_STATUS` replaces the old setting.
+- **Pricing** – (X + VAT + delivery £40–80) × 1.35, rounded up to …9.99.
+- **Titles / photos** – Proper Case titles, main photo first.
+- **Tools** – `delete-drafts` (preview + `--confirm`), `fix-stock`, `shopify-check`, `db-check`.
+- **Start** – scrapers for Beehive, Birlea, Julian Bowen, Flair, GFW; STEP 1 weekly list, STEP 2 daily sync.

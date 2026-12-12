@@ -141,7 +141,7 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 - Server tests with `--limit 5`: GFW OK, Birlea OK (after the virtual screen fix), Julian Bowen, Flair and
   Beehive run; Beehive Zara sofas came out as Draft as intended.
 
-**Next**
+**Next** (full plan with stages 1–4 and the future order flow: `PLANNING.md`)
 - Check the results of the Julian Bowen / Flair / Beehive tests; run `fix-photos julian_bowen` for the 5 Julian
   Bowen products listed without photos.
 - Turn on the schedule on the server: `.venv/bin/python main.py schedule`; delete the Windows tasks on the PC.
@@ -153,6 +153,11 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 ## 8. Change log
 
 Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-12** – Owner's overall plan written to `PLANNING.md` (not built yet): Stage 1 weekly on Monday,
+  Stage 2 daily and continuous until a cycle is complete, Stage 3 orders of the last 7 days every 10 minutes
+  into an orders table, Stage 4 Shopify webhooks saved to a `webhook` table, start/stop/status commands, and
+  the future order flow (check supplier availability, cancel + refund or order from the supplier).
 
 - **2026-12-12 (r51)** – `fix-photos` stopped with "Access denied for fileDelete (write_files)". Now, when the
   app may not delete files, the program tries the product-media removal instead, and if that is refused too it

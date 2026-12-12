@@ -637,6 +637,31 @@ class ShopifyClient:
             return 0
         return len(links)
 
+    def _remove_failed_media(self, product_id, media_ids):
+        """Remove failed photos from a product. fileDelete needs the write_files permission; without it the
+        product-media removal (write_products) is tried; if both are refused the failed photos stay (the good
+        photos are still added) - they can be removed by hand in Shopify."""
+        if getattr(self, "_no_media_delete", False):
+            return False
+        try:
+            self.gql("mutation($ids: [ID!]!) { fileDelete(fileIds: $ids) { deletedFileIds userErrors { message } } }",
+                     {"ids": media_ids})
+            return True
+        except ShopifyError as e:
+            first = str(e)[:120]
+        try:
+            d = self.gql("mutation($p: ID!, $m: [ID!]!) { productDeleteMedia(productId: $p, mediaIds: $m) { "
+                         "deletedMediaIds mediaUserErrors { message } } }", {"p": product_id, "m": media_ids})
+            if not ((d.get("productDeleteMedia") or {}).get("mediaUserErrors")):
+                return True
+        except ShopifyError:
+            pass
+        self._no_media_delete = True
+        log.info("Failed photos can't be removed by the program (%s) - the photos are added again anyway; the "
+                 "failed ones can be deleted by hand in Shopify (or add the write_files permission to the app)",
+                 first)
+        return False
+
     def repair_media(self, product_id, image_urls, images_by_sku=None):
         """Fix photos Shopify could not download ("Media processing failed"): remove the failed ones and add
         the missing photos again (for Flair from the original-size file instead of the resized cache file),
@@ -658,8 +683,7 @@ class ShopifyClient:
         have = [h for h in have if h]
         missing = [u for u in dict.fromkeys(list(image_urls) + list(images_by_sku.values()))
                    if u and not any(h == stem(u) or h.startswith(stem(u)) for h in have)]
-        self.gql("mutation($ids: [ID!]!) { fileDelete(fileIds: $ids) { deletedFileIds userErrors { message } } }",
-                 {"ids": failed})
+        self._remove_failed_media(product_id, failed)
         if not missing:
             return len(failed), processing
 

@@ -154,6 +154,11 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-12 (r51)** – `fix-photos` stopped with "Access denied for fileDelete (write_files)". Now, when the
+  app may not delete files, the program tries the product-media removal instead, and if that is refused too it
+  still adds the photos again (failed ones can be deleted by hand). New listings don't need this: Julian
+  Bowen and Flair photos are uploaded as files, so they don't fail in the first place.
+
 - **2026-12-12 (r50)** – Julian Bowen products had no photos ("could not be downloaded from the source").
   Owner suggested listing one by one with a time gap; the cause was that Shopify can't fetch photos from
   Julian Bowen's site, so instead the program now downloads Julian Bowen photos itself (logged-in session) and

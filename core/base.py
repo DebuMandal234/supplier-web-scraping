@@ -234,6 +234,15 @@ class BaseScraper:
 
         pw_css = self.pass_selector or "input[type=password]"
         pw_el = self._visible(pw_css)
+        # sites that build the login form with JavaScript (Birlea) can need longer, especially on a fresh
+        # server: wait up to LOGIN_FORM_WAIT seconds for the password box before trying login links
+        t0 = time.time()
+        while not pw_el and time.time() - t0 < config.LOGIN_FORM_WAIT:
+            time.sleep(1)
+            if self.is_logged_in() is True:
+                log.info("[%s] already logged in", self.name)
+                return
+            pw_el = self._visible(pw_css)
         if not pw_el:
             for text in self.login_link_texts + ["trade login", "log in", "login", "sign in", "my account"]:
                 if self._click_link_text(text):

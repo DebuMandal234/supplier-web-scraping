@@ -21,6 +21,8 @@ SUPPLIER_NAMES = {  # name shown in Shopify (vendor tag + collection)
 }
 
 # no browser window: always on a server without a screen (Linux without DISPLAY), otherwise HEADLESS=true in .env
+# seconds to wait for a login form that is built by JavaScript
+LOGIN_FORM_WAIT = int(os.getenv("LOGIN_FORM_WAIT", "25") or 25)
 HEADLESS = os.getenv("HEADLESS", "").lower() == "true" or (os.name != "nt" and not os.getenv("DISPLAY"))
 PAGE_DELAY = float(os.getenv("PAGE_DELAY", "2"))
 MAX_PAGES = int(os.getenv("MAX_PAGES", "20000"))  # safety cap on pages visited per supplier

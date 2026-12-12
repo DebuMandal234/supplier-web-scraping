@@ -15,4 +15,7 @@ if [ -f .env ] && [ -f .env.example ]; then
     echo "$missing" | sed 's/^/  /'
   fi
 fi
+if systemctl is-active --quiet supplier-webhook 2>/dev/null; then
+  systemctl restart supplier-webhook && echo "Webhook service restarted with the new code"
+fi
 .venv/bin/python -c "import main; print('Now running version', main.VERSION)"

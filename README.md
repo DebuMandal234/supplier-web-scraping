@@ -37,7 +37,7 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r44**.
+Every start prints `Supplier scraper version ...` – it should say **r45**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -234,3 +234,14 @@ bash setup_mysql.sh                              # once: install MySQL, create d
 MySQL only listens on the server itself. To look at the data from the PC with MySQL Workbench:
 connection method **Standard TCP/IP over SSH** – SSH host = server IP, SSH user `root` (your root password),
 MySQL host `127.0.0.1`, port 3306, user `scraper`, password = `MYSQL_PASSWORD` from the server's `.env`.
+
+## Webhook (https://ggatebeds.io/webhook)
+
+`webhook_server.py` runs all the time as the service `supplier-webhook` (restarts after a crash or reboot);
+Caddy serves it over HTTPS (free certificate, renewed automatically).
+```
+bash setup_webhook.sh                     # once (the domain must point to the server)
+curl https://ggatebeds.io/webhook         # -> Pong   (GET or POST)
+tail -f data/logs/webhook.log             # every request, with its body
+systemctl restart supplier-webhook        # after 'bash update_vps.sh' changed webhook_server.py
+```

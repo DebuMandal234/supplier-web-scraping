@@ -82,6 +82,12 @@ desk, …) £60, small items £40. Each size/colour gets its own price from its 
 Compare-at price = the supplier's RRP when it is higher. Cost per item = the supplier price.
 Beehive's made-to-order range ("Choose your Colour, Choose your Fabric" – tag `Made to order`) is always
 listed as **DRAFT** for manual editing (`SHOPIFY_DRAFT_TAGS`); everything else is ACTIVE.
+
+> **Why are some products Draft (e.g. Beehive "Zara" sofas)?** They are Beehive's made-to-order range
+> (tag `Made to order`), which is listed as Draft on purpose so colours/fabrics can be checked first.
+> To make one live, set its Status to Active in Shopify (`activate` skips these on purpose).
+> To list this range as Active from now on, put `SHOPIFY_DRAFT_TAGS=` (empty) in `.env`.
+
 Flair photos are downloaded by the program and uploaded to Shopify as files (`SHOPIFY_UPLOAD_IMAGES_FOR=flair`),
 because Flair's server blocks fast bursts of photo downloads (Shopify downloads all photos at once and gets
 "Media processing failed"). The program downloads them one at a time (`PHOTO_DOWNLOAD_PAUSE`, 1.5 s) and waits

@@ -392,24 +392,38 @@ class ShopifyClient:
     # Shopify downloads photo links in the background; some supplier servers (Flair) refuse part of those
     # downloads, which shows as "Media processing failed". For the suppliers in SHOPIFY_UPLOAD_IMAGES_FOR the
     # program downloads every photo itself (with retries) and uploads the file to Shopify (staged upload).
-    def _download(self, url):
+    def _image_session(self):
         if not hasattr(self, "_img_http"):
             self._img_http = requests.Session()
             self._img_http.headers.update({
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                               "Chrome/131.0 Safari/537.36",
                 "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+        return self._img_http
+
+    def set_image_cookies(self, cookies):
+        """Use the logged-in supplier browser's cookies for photo downloads (photos behind a trade login)."""
+        jar = self._image_session().cookies
+        for c in cookies or []:
+            try:
+                jar.set(c["name"], c["value"], domain=c.get("domain"), path=c.get("path") or "/")
+            except Exception:
+                pass
+
+    def _download(self, url):
+        self._image_session()
         # Flair limits how many photos one visitor may download in a short time: when the limit is hit, photo
         # requests just hang. So: one photo at a time with a short pause, and on a refusal/timeout wait longer
         # (15 s, 30 s, 60 s, 90 s) before trying again.
         last = ""
         waits = [15, 30, 60, 90]
         for attempt in range(len(waits) + 1):
-            gap = config.PHOTO_DOWNLOAD_PAUSE - (time.time() - getattr(self, "_last_dl", 0))
+            gap = getattr(self, "photo_pause", config.PHOTO_DOWNLOAD_PAUSE) - (time.time() - getattr(self, "_last_dl", 0))
             if gap > 0:
                 time.sleep(gap)
             try:
-                r = self._img_http.get(url, timeout=(15, 45), headers={"Referer": url.split("/media/")[0] + "/"})
+                ref = url.split("/media/")[0] + "/" if "/media/" in url else "/".join(url.split("/")[:3]) + "/"
+                r = self._img_http.get(url, timeout=(15, 45), headers={"Referer": ref})
                 ctype = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
                 self._last_dl = time.time()
                 if r.ok and ctype.startswith("image/") and len(r.content) > 500:
@@ -489,6 +503,8 @@ class ShopifyClient:
     def product_input_hosted(self, p):
         inp = self.product_input(p)
         if p.supplier in config.SHOPIFY_UPLOAD_IMAGES_FOR or "all" in config.SHOPIFY_UPLOAD_IMAGES_FOR:
+            # Flair limits bursts (1.5 s between photos); other suppliers only need a short pause
+            self.photo_pause = config.PHOTO_DOWNLOAD_PAUSE if p.supplier == "flair" else min(config.PHOTO_DOWNLOAD_PAUSE, 0.3)
             self._self_host_images(inp)
         return inp
 

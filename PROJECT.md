@@ -69,6 +69,11 @@ a product missing from the supplier site for 2 daily runs in a row → 0 (never 
 every 1.5 s (back-off 15/30/60/90 s), and uploads them to Shopify (staged uploads). The browser doesn't load
 photos for Flair.
 
+**Photos (Julian Bowen)**: its photos sit on the trade site, which Shopify can't download from ("Image failed
+to process because it could not be downloaded from the source"). The program always downloads them itself
+with the logged-in browser's session (0.3 s apart) and uploads the files to Shopify. `fix-photos julian_bowen`
+logs in first and repairs products listed before this change.
+
 **Safety**
 - The program only changes products it created. Nothing else in the Shopify account is touched without the
   owner's permission.
@@ -137,9 +142,9 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
   Beehive run; Beehive Zara sofas came out as Draft as intended.
 
 **Next**
-- Check the results of the Julian Bowen / Flair / Beehive tests (two Julian Bowen bedsides showed no photo).
+- Check the results of the Julian Bowen / Flair / Beehive tests; run `fix-photos julian_bowen` for the 5 Julian
+  Bowen products listed without photos.
 - Turn on the schedule on the server: `.venv/bin/python main.py schedule`; delete the Windows tasks on the PC.
-- Change the log wording "Excel tab" to the database table.
 - Shopify order webhook (e.g. `/shopify/orders`, HMAC check, save orders in MySQL) – what to do with orders
   is still to be decided.
 
@@ -148,6 +153,12 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 ## 8. Change log
 
 Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-12 (r50)** – Julian Bowen products had no photos ("could not be downloaded from the source").
+  Owner suggested listing one by one with a time gap; the cause was that Shopify can't fetch photos from
+  Julian Bowen's site, so instead the program now downloads Julian Bowen photos itself (logged-in session) and
+  uploads them to Shopify; `fix-photos julian_bowen` repairs existing ones. Log now says "database table"
+  instead of "Excel tab".
 
 - **2026-12-12** – Asked for this `PROJECT.md` with the full project details, kept up to date with every new
   request.

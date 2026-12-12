@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-12 r49"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-12 r50"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -417,6 +417,18 @@ def cmd_fix_photos(args):
         except PermissionError as e:
             log.error("%s", e)
             return
+        if name in config.PHOTOS_BEHIND_LOGIN:      # log in once to get the session for the photo downloads
+            driver = make_driver(config.HEADLESS)
+            try:
+                get_scraper_class(name)(driver).login()
+                shop.set_image_cookies(driver.get_cookies())
+            except Exception as e:
+                log.warning("[%s] login for the photo downloads failed: %s", name, e)
+            finally:
+                try:
+                    driver.quit()
+                except Exception:
+                    pass
         try:
             jobs.repair_media(name, sheet, shop)
         except (ShopifyError, KeyboardInterrupt) as e:

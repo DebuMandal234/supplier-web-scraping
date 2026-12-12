@@ -96,7 +96,8 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
     limit = number of products NEW to the Shopify store: products that already exist in Shopify are linked
     (ID written to Excel) but not counted, and the run goes on until `limit` new ones are found."""
     sheet = excel.SupplierSheet(name)
-    log.info("[%s] STEP 1: new products -> Excel tab '%s' -> Shopify (%s, batches of %d)", name, name,
+    log.info("[%s] STEP 1: new products -> %s -> Shopify (%s, batches of %d)", name,
+             f"database table {name}_products" if config.STORAGE == "mysql" else f"Excel tab '{name}'",
              config.SHOPIFY_PRODUCT_STATUS, config.SHOPIFY_BATCH_SIZE)
     upload_waiting(name, sheet, shop)
 
@@ -105,6 +106,8 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
     try:
         scraper = scraper_cls(driver)
         scraper.login()
+        if name in config.PHOTOS_BEHIND_LOGIN:      # photo downloads need the logged-in session
+            shop.set_image_cookies(driver.get_cookies())
         sheet.start()
         for p in scraper.crawl(limit=None, known_urls=sheet.known_urls):
             p.title = proper_case(p.title)

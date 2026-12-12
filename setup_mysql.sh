@@ -39,6 +39,7 @@ ENV
 chmod 600 .env
 .venv/bin/pip install -r requirements.txt -q
 
+apt-get clean       # remove downloaded install packages (frees disk space)
 echo
 echo "MySQL is ready and the program now uses it. Next:"
 echo "  .venv/bin/python main.py db-check"

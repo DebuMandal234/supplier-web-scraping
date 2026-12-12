@@ -33,6 +33,7 @@ systemctl enable --now cron
 chmod +x run_job.sh
 mkdir -p data/logs
 
+apt-get clean       # remove downloaded install packages (frees disk space)
 echo
 echo "Setup done. Next:"
 echo "  nano .env                                        (paste your settings - .env is never in GitHub)"

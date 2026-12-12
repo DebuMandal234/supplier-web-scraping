@@ -10,6 +10,7 @@ Shopify order webhooks will be added here later (e.g. /shopify/orders).
 import json
 import logging
 import os
+from logging.handlers import RotatingFileHandler
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -17,7 +18,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(HERE, "data", "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
-                    handlers=[logging.FileHandler(os.path.join(LOG_DIR, "webhook.log")), logging.StreamHandler()])
+                    handlers=[RotatingFileHandler(os.path.join(LOG_DIR, "webhook.log"), maxBytes=5 * 1024 * 1024,
+                                                  backupCount=5),   # at most 6 files of 5 MB
+                              logging.StreamHandler()])
 log = logging.getLogger("webhook")
 
 HOST = os.getenv("WEBHOOK_HOST", "127.0.0.1")

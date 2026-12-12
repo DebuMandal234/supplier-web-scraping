@@ -55,6 +55,7 @@ if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
 fi
 
 sleep 3
+apt-get clean       # remove downloaded install packages (frees disk space)
 echo
 echo "Local test: $(curl -s http://127.0.0.1:8000/webhook)"
 echo "Webhook URL: https://$DOMAIN/webhook   (GET or POST -> Pong)"

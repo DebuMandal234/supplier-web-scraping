@@ -37,7 +37,7 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r46**.
+Every start prints `Supplier scraper version ...` – it should say **r47**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -246,3 +246,13 @@ curl https://ggatebeds.io/webhook         # -> Pong   (GET or POST)
 tail -f data/logs/webhook.log             # every request, with its body
 systemctl restart supplier-webhook        # after 'bash update_vps.sh' changed webhook_server.py
 ```
+
+## No garbage on the server
+
+* Chrome gets its own temporary folder per run (cache max 50 MB), deleted when the browser closes; leftovers of
+  crashed runs (older than 24 h) are deleted at the next start. Flair photos only pass through memory.
+* `run_job.sh`: logs kept 60 days, debug files 14 days, unused chromedriver versions 60 days, and browsers left
+  running by a crashed run (older than 12 h) are closed.
+* Webhook log: at most 6 files of 5 MB (`data/logs/webhook.log*`).
+* Setup scripts remove the downloaded install packages (`apt-get clean`).
+Check the disk any time: `df -h /` and `du -sh /root/WebScraping/data /tmp`.

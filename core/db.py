@@ -1,6 +1,7 @@
-"""MySQL storage - the same data as the Excel tabs, in one table `products` (STORAGE=mysql in .env).
+"""MySQL storage - the same data as the Excel tabs, one table per supplier (STORAGE=mysql in .env):
+beehive_products, birlea_products, julian_bowen_products, flair_products, gfw_products.
 
-Every product of every supplier is one row: the same columns as the Excel file (FIXED_COLUMNS of core/excel.py).
+Every product is one row with the same columns as the Excel file (FIXED_COLUMNS of core/excel.py).
 DbSheet behaves exactly like excel.SupplierSheet (same methods, same "row" numbers = the row id), so the rest
 of the program does not know which storage it writes to. Every add/change is committed right away.
 
@@ -21,7 +22,14 @@ SHORT = {"shopify_id": 64, "supplier": 40, "sku": 191, "currency": 10, "variant_
          "weight": 40, "price": 40, "shopify_price": 40, "rrp": 40, "ean": 64, "scraped_at": 40, "synced_at": 40}
 
 
-def _ddl(dialect):
+def table(supplier):
+    """Table of one supplier, e.g. flair -> flair_products (only known supplier names are allowed)."""
+    if supplier not in config.SUPPLIERS:
+        raise ValueError(f"unknown supplier '{supplier}'")
+    return f"{supplier}_products"
+
+
+def _ddl(dialect, tbl):
     cols = []
     for key, _ in COLS:
         if key in SHORT:
@@ -31,15 +39,14 @@ def _ddl(dialect):
         else:
             cols.append(f"`{key}` LONGTEXT")
     if dialect == "mysql":
-        return [f"""CREATE TABLE IF NOT EXISTS products (
+        return [f"""CREATE TABLE IF NOT EXISTS `{tbl}` (
             `id` INT AUTO_INCREMENT PRIMARY KEY,
             {", ".join(cols)},
             `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            INDEX idx_supplier (`supplier`), INDEX idx_shopify (`shopify_id`), INDEX idx_sku (`sku`)
+            INDEX idx_shopify (`shopify_id`), INDEX idx_sku (`sku`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"""]
-    return [f"CREATE TABLE IF NOT EXISTS products (`id` INTEGER PRIMARY KEY AUTOINCREMENT, {', '.join(cols)}, "
-            f"`updated_at` TEXT DEFAULT CURRENT_TIMESTAMP)",
-            "CREATE INDEX IF NOT EXISTS idx_supplier ON products(`supplier`)"]
+    return [f"CREATE TABLE IF NOT EXISTS `{tbl}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, {', '.join(cols)}, "
+            f"`updated_at` TEXT DEFAULT CURRENT_TIMESTAMP)"]
 
 
 class Database:
@@ -48,9 +55,28 @@ class Database:
     def __init__(self, conn=None, dialect="mysql"):
         self.dialect = dialect
         self.conn = conn or self._connect()
-        for sql in _ddl(dialect):
-            self.execute(sql)
+        for name in config.SUPPLIERS:
+            for sql in _ddl(dialect, table(name)):
+                self.execute(sql)
+        self._move_old_products_table()
         self.commit()
+
+    def _move_old_products_table(self):
+        """r44 kept every supplier in one table `products`: move its rows into the supplier tables, drop it."""
+        try:
+            rows = self.execute("SELECT COUNT(*) FROM products").fetchone()[0]
+        except Exception:
+            if self.dialect == "mysql":
+                self.conn.rollback()
+            return
+        cols = ", ".join("`%s`" % k for k, _ in COLS)
+        vals = ", ".join("COALESCE(`%s`, '')" % k for k, _ in COLS)
+        for name in config.SUPPLIERS:
+            if rows:
+                self.execute(f"INSERT INTO `{table(name)}` ({cols}) SELECT {vals} FROM products WHERE supplier=%s "
+                             f"ORDER BY id", (name,))
+        self.execute("DROP TABLE products")
+        log.info("old table 'products' (%d rows) moved into the supplier tables", rows)
 
     @staticmethod
     def _connect():
@@ -105,22 +131,22 @@ class DbSheet:
     def __init__(self, supplier, fresh=False, db=None):
         self.supplier = supplier
         self.db = db or database()
+        self.table = table(supplier)
         self.in_backup = False
         self.backup = ""
         self.pending = 0
         self.new_tab = False
         if fresh:
-            self.db.execute("DELETE FROM products WHERE supplier=%s", (supplier,))
+            self.db.execute(f"DELETE FROM `{self.table}`")
             self.db.commit()
-            log.warning("[%s] all rows of this supplier deleted from the database (--fresh)", supplier)
+            log.warning("[%s] all rows of table %s deleted (--fresh)", supplier, self.table)
         names = ["id"] + [k for k, _ in COLS]
-        cur = self.db.execute(f"SELECT {', '.join('`%s`' % n for n in names)} FROM products "
-                              f"WHERE supplier=%s ORDER BY id", (supplier,))
+        cur = self.db.execute(f"SELECT {', '.join('`%s`' % n for n in names)} FROM `{self.table}` ORDER BY id")
         self._rows = {}     # id -> {label: value}  (kept in memory like the Excel sheet)
         for rec in cur.fetchall():
             self._rows[rec[0]] = {label: ("" if v is None else v) for (k, label), v in zip(COLS, rec[1:])}
         self._reindex()
-        log.info("Database: %s - '%s' has %d products", config.MYSQL_DATABASE, supplier, self.count)
+        log.info("Database: %s - table %s has %d products", config.MYSQL_DATABASE, self.table, self.count)
 
     def _reindex(self):
         self.known_urls = {d.get(X.URL_LABEL) for d in self._rows.values() if d.get(X.URL_LABEL)}
@@ -152,7 +178,7 @@ class DbSheet:
         values = {k: X._cell(d.get(k)) for k, _ in COLS}
         values["supplier"] = self.supplier
         keys = list(values)
-        cur = self.db.execute(f"INSERT INTO products ({', '.join('`%s`' % k for k in keys)}) "
+        cur = self.db.execute(f"INSERT INTO `{self.table}` ({', '.join('`%s`' % k for k in keys)}) "
                               f"VALUES ({', '.join(['%s'] * len(keys))})", tuple(values[k] for k in keys))
         self.db.commit()
         rid = cur.lastrowid
@@ -177,14 +203,14 @@ class DbSheet:
         if not col or r not in self._rows:
             return
         v = X._cell(value)
-        self.db.execute(f"UPDATE products SET `{col}`=%s WHERE id=%s", (v, r))
+        self.db.execute(f"UPDATE `{self.table}` SET `{col}`=%s WHERE id=%s", (v, r))
         self.db.commit()
         self._rows[r][label] = v
 
     def remove_rows(self, rows):
         rows = [r for r in set(rows) if r in self._rows]
         for r in rows:
-            self.db.execute("DELETE FROM products WHERE id=%s", (r,))
+            self.db.execute(f"DELETE FROM `{self.table}` WHERE id=%s", (r,))
             del self._rows[r]
         self.db.commit()
         self._reindex()
@@ -213,13 +239,13 @@ def import_excel(path, replace=False, db=None):
         if name not in config.SUPPLIERS:
             log.info("tab '%s' skipped (not a supplier)", name)
             continue
-        cur = db.execute("SELECT COUNT(*) FROM products WHERE supplier=%s", (name,))
-        have = cur.fetchone()[0]
+        tbl = table(name)
+        have = db.execute(f"SELECT COUNT(*) FROM `{tbl}`").fetchone()[0]
         if have and not replace:
             log.warning("[%s] already has %d rows in the database - skipped (use --replace to overwrite)", name, have)
             continue
         if have:
-            db.execute("DELETE FROM products WHERE supplier=%s", (name,))
+            db.execute(f"DELETE FROM `{tbl}`")
         it = wb[name].iter_rows(values_only=True)
         header = [str(h) if h is not None else "" for h in next(it, [])]
         n = 0
@@ -230,7 +256,7 @@ def import_excel(path, replace=False, db=None):
             values = {k: X._cell(d.get(label)) for k, label in COLS}
             values["supplier"] = name
             keys = list(values)
-            db.execute(f"INSERT INTO products ({', '.join('`%s`' % k for k in keys)}) "
+            db.execute(f"INSERT INTO `{tbl}` ({', '.join('`%s`' % k for k in keys)}) "
                        f"VALUES ({', '.join(['%s'] * len(keys))})", tuple(values[k] for k in keys))
             n += 1
         db.commit()
@@ -247,8 +273,7 @@ def export_excel(path, db=None):
     wb.remove(wb.active)
     labels = [label for _, label in COLS]
     for name in config.SUPPLIERS:
-        cur = db.execute(f"SELECT {', '.join('`%s`' % k for k, _ in COLS)} FROM products WHERE supplier=%s "
-                         f"ORDER BY id", (name,))
+        cur = db.execute(f"SELECT {', '.join('`%s`' % k for k, _ in COLS)} FROM `{table(name)}` ORDER BY id")
         recs = cur.fetchall()
         if not recs:
             continue

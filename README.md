@@ -37,7 +37,7 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r45**.
+Every start prints `Supplier scraper version ...` – it should say **r46**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -222,8 +222,9 @@ On a server Chrome always runs without a window (headless).
 
 ## MySQL instead of Excel (server)
 
-`STORAGE=mysql` in `.env` keeps all product data in the MySQL database `supplier_scraper` (table `products`,
-same columns as the Excel tabs, column `supplier` = the tab). The PC can keep `STORAGE=excel`.
+`STORAGE=mysql` in `.env` keeps all product data in the MySQL database `supplier_scraper`, one table per supplier
+(`beehive_products`, `birlea_products`, `julian_bowen_products`, `flair_products`, `gfw_products`; same columns as
+the Excel tabs). The PC can keep `STORAGE=excel`.
 
 ```
 bash setup_mysql.sh                              # once: install MySQL, create database + user, write .env

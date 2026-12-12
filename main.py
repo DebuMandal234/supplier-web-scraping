@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-12 r45"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-12 r46"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -481,8 +481,8 @@ def cmd_db_check(args):
     d = db.database()
     log.info("Connected to MySQL database '%s' on %s", config.MYSQL_DATABASE, config.MYSQL_HOST)
     for name in config.SUPPLIERS:
-        n = d.execute("SELECT COUNT(*), SUM(shopify_id<>'') FROM products WHERE supplier=%s", (name,)).fetchone()
-        log.info("  %-13s %5d products, %5d in Shopify", name, n[0] or 0, int(n[1] or 0))
+        n = d.execute(f"SELECT COUNT(*), SUM(shopify_id<>'') FROM `{db.table(name)}`").fetchone()
+        log.info("  %-24s %5d products, %5d in Shopify", db.table(name), n[0] or 0, int(n[1] or 0))
 
 
 def cmd_import_excel(args):

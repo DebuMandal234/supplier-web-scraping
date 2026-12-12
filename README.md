@@ -37,7 +37,7 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r48**.
+Every start prints `Supplier scraper version ...` – it should say **r49**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -215,7 +215,8 @@ The code comes from GitHub. **`.env`, `Supplier Data.xlsx`, `access token.txt` a
 Each scheduled run goes through `run_job.sh`: never two runs at once, one automatic retry 20 minutes later
 when a run ends with errors, one log file per run in `data/logs/` (kept 60 days).
 See the jobs: `crontab -l`. Latest log: `ls -t data/logs | head` then `tail -50 data/logs/<file>`.
-On a server Chrome always runs without a window (headless).
+On a server Chrome runs without a window: headless by default, or with `VIRTUAL_DISPLAY=true` in `.env` the normal
+Chrome on an invisible virtual screen (Xvfb, installed by setup_vps.sh / `apt-get install -y xvfb`).
 
 **Only one place may run the scheduled jobs.** Once the server is scheduled, delete the Windows tasks on the PC
 (Task Scheduler → "Supplier scraper - …" → Delete), otherwise both would list the same products.

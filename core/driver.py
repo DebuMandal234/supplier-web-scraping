@@ -25,6 +25,33 @@ def _clean_leftovers():
                 pass
 
 
+_xvfb = {}
+
+
+def _virtual_screen():
+    """Start an invisible virtual screen (Xvfb) once per run, so Chrome can run normally (not headless) on a
+    server without a monitor. Nothing is shown anywhere."""
+    import shutil as _sh
+    import subprocess
+    if os.environ.get("DISPLAY") or "proc" in _xvfb:
+        return
+    if not _sh.which("Xvfb"):
+        raise RuntimeError("VIRTUAL_DISPLAY=true needs Xvfb: run  apt-get install -y xvfb")
+    for n in range(99, 110):
+        if os.path.exists(f"/tmp/.X{n}-lock"):
+            continue
+        proc = subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", "1400x1000x24", "-nolisten", "tcp"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1.5)
+        if proc.poll() is None:
+            _xvfb["proc"] = proc
+            os.environ["DISPLAY"] = f":{n}"
+            import atexit
+            atexit.register(proc.terminate)       # the virtual screen closes with the program
+            return
+    raise RuntimeError("could not start the virtual screen (Xvfb)")
+
+
 def make_driver(headless: bool = False, block_images: bool = False):
     """Chrome driver. Selenium 4.6+ downloads the matching chromedriver automatically.
     block_images: the browser does not load photos (the scraper reads the photo links from the page anyway) -
@@ -32,6 +59,9 @@ def make_driver(headless: bool = False, block_images: bool = False):
     Storage: Chrome gets its own temporary profile folder with a small cache (max 50 MB); the folder is deleted
     when the browser closes, and leftovers of crashed runs are removed at the next start."""
     _clean_leftovers()
+    import config
+    if not headless and config.VIRTUAL_DISPLAY:
+        _virtual_screen()
     profile = tempfile.mkdtemp(prefix=PROFILE_PREFIX)
     opts = Options()
     if block_images:

@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-09 r43"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-12 r44"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -466,6 +466,49 @@ def time_zone():
         return os.getenv("TZ", "local")
 
 
+def _need_mysql():
+    if config.STORAGE != "mysql":
+        log.error("This command needs STORAGE=mysql in .env (now: STORAGE=%s)", config.STORAGE)
+        return False
+    return True
+
+
+def cmd_db_check(args):
+    """Test the MySQL connection and show how many products each supplier has in the database."""
+    if not _need_mysql():
+        return
+    from core import db
+    d = db.database()
+    log.info("Connected to MySQL database '%s' on %s", config.MYSQL_DATABASE, config.MYSQL_HOST)
+    for name in config.SUPPLIERS:
+        n = d.execute("SELECT COUNT(*), SUM(shopify_id<>'') FROM products WHERE supplier=%s", (name,)).fetchone()
+        log.info("  %-13s %5d products, %5d in Shopify", name, n[0] or 0, int(n[1] or 0))
+
+
+def cmd_import_excel(args):
+    """Copy all supplier tabs of the Excel file into the MySQL database (one time, when moving to MySQL)."""
+    if not _need_mysql():
+        return
+    from core import db
+    path = args.file or config.EXCEL_PATH
+    if not os.path.exists(path):
+        log.error("Excel file not found: %s", path)
+        return
+    done = db.import_excel(path, replace=args.replace)
+    log.info("Import done: %s", ", ".join(f"{k} {v}" for k, v in done.items()) or "nothing imported")
+
+
+def cmd_export_excel(args):
+    """Write the database into an Excel file (to open on a PC)."""
+    if not _need_mysql():
+        return
+    from datetime import datetime
+    from core import db
+    path = args.file or os.path.join(config.BASE_DIR, f"Supplier Data - export {datetime.now():%Y-%m-%d}.xlsx")
+    db.export_excel(path)
+    log.info("Excel file written: %s", path)
+
+
 def cmd_schedule(args):
     """Create (or replace) the scheduled runs: Windows Task Scheduler on a PC, cron on a Linux server."""
     import subprocess
@@ -583,6 +626,18 @@ def main():
     s.add_argument("--list-time", default="02:00", help="Sunday start time for STEP 1 (default 02:00)")
     s.add_argument("--sync-time", default="06:00", help="daily start time for STEP 2 (default 06:00)")
     s.set_defaults(fn=cmd_schedule)
+
+    s = sub.add_parser("db-check", help="MySQL: test the connection and show products per supplier")
+    s.set_defaults(fn=cmd_db_check)
+
+    s = sub.add_parser("import-excel", help="MySQL: copy the Excel file's supplier tabs into the database")
+    s.add_argument("file", nargs="?", help="Excel file (default: Supplier Data.xlsx)")
+    s.add_argument("--replace", action="store_true", help="overwrite suppliers that are already in the database")
+    s.set_defaults(fn=cmd_import_excel)
+
+    s = sub.add_parser("export-excel", help="MySQL: write the database into an Excel file")
+    s.add_argument("file", nargs="?", help="output file (default: 'Supplier Data - export <date>.xlsx')")
+    s.set_defaults(fn=cmd_export_excel)
 
     s = sub.add_parser("cleanup", help="delete old JSON / debug / test files")
     s.set_defaults(fn=cmd_cleanup)

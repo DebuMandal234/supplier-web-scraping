@@ -1,4 +1,5 @@
-"""Excel is the ONLY storage. Every product is appended to the supplier's tab and the file is saved
+"""Excel storage (default; STORAGE=mysql in .env uses the MySQL database instead, see core/db.py).
+Every product is appended to the supplier's tab and the file is saved
 immediately (atomically), so a crash or Ctrl+C never loses more than the product in progress."""
 import json
 import logging
@@ -89,7 +90,15 @@ def _last_data_row(ws):
     return 0
 
 
-class SupplierSheet:
+def SupplierSheet(supplier, fresh=False):
+    """The storage of one supplier: its Excel tab, or its rows in MySQL when STORAGE=mysql."""
+    if config.STORAGE == "mysql":
+        from core.db import DbSheet
+        return DbSheet(supplier, fresh=fresh)
+    return ExcelSheet(supplier, fresh=fresh)
+
+
+class ExcelSheet:
     """Appends products of one supplier to its own tab of the Excel file."""
 
     def __init__(self, supplier, fresh=False):

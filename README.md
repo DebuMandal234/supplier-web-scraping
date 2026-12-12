@@ -37,7 +37,7 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r43**.
+Every start prints `Supplier scraper version ...` – it should say **r44**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -219,3 +219,18 @@ On a server Chrome always runs without a window (headless).
 
 **Only one place may run the scheduled jobs.** Once the server is scheduled, delete the Windows tasks on the PC
 (Task Scheduler → "Supplier scraper - …" → Delete), otherwise both would list the same products.
+
+## MySQL instead of Excel (server)
+
+`STORAGE=mysql` in `.env` keeps all product data in the MySQL database `supplier_scraper` (table `products`,
+same columns as the Excel tabs, column `supplier` = the tab). The PC can keep `STORAGE=excel`.
+
+```
+bash setup_mysql.sh                              # once: install MySQL, create database + user, write .env
+.venv/bin/python main.py db-check                # connection + products per supplier
+.venv/bin/python main.py import-excel            # once: copy Supplier Data.xlsx into the database
+.venv/bin/python main.py export-excel            # any time: database -> 'Supplier Data - export <date>.xlsx'
+```
+MySQL only listens on the server itself. To look at the data from the PC with MySQL Workbench:
+connection method **Standard TCP/IP over SSH** – SSH host = server IP, SSH user `root` (your root password),
+MySQL host `127.0.0.1`, port 3306, user `scraper`, password = `MYSQL_PASSWORD` from the server's `.env`.

@@ -6,6 +6,14 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))   # works from any folder (e.g. Windows Task Scheduler)
 
 
+# where the product data is kept: "excel" (Supplier Data.xlsx, default) or "mysql" (database, for the server)
+STORAGE = (os.getenv("STORAGE", "excel") or "excel").strip().lower()
+MYSQL_HOST = os.getenv("MYSQL_HOST", "localhost")
+MYSQL_PORT = int(os.getenv("MYSQL_PORT", "3306") or 3306)
+MYSQL_USER = os.getenv("MYSQL_USER", "scraper")
+MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD", "")
+MYSQL_DATABASE = os.getenv("MYSQL_DATABASE", "supplier_scraper")
+
 SUPPLIERS = ["beehive", "birlea", "julian_bowen", "flair", "gfw"]   # Heartlands removed 2026-11-18
 SUPPLIER_NAMES = {  # name shown in Shopify (vendor tag + collection)
     "beehive": "Beehive", "birlea": "Birlea",

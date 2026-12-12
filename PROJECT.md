@@ -32,16 +32,23 @@ webhook for further automation.
 Code: one file per supplier in `suppliers/` (`beehive.py`, `birlea.py`, `julian_bowen.py` + `jb_product.js`,
 `flair.py`, `gfw.py`). Supplier logins are only in `.env`.
 
-## 3. The two jobs
+## 3. The stages (full plan: `PLANNING.md`)
 
-| Job | Command | Schedule (UK time) | What it does |
+| Stage | Command | Schedule (UK time) | What it does |
 |---|---|---|---|
-| STEP 1 – list | `main.py list all` | every **Sunday 02:00** | browses supplier sites, saves new products to the database, lists them in Shopify in batches of 20 (one API call per batch), ACTIVE and published to the Online Store; then checks photos after 60 s and re-adds failed ones |
-| STEP 2 – sync | `main.py sync all` | **every day 06:00** | no browsing: opens each listed product by its link, reads price + stock, sends only the changes to Shopify |
+| 1 – list | `main.py list all` | every **Monday 02:00** | browses supplier sites, saves new products to the database, lists them in Shopify in batches of 20 (one API call per batch), ACTIVE and published to the Online Store; then checks photos after 60 s and re-adds failed ones |
+| 2 – sync | `main.py sync all` | **every day 06:00** | no browsing: opens each listed product by its link (oldest check first), reads price + stock, sends only the changes to Shopify. A cycle longer than a day carries on (the next start is skipped while one runs). Needs `SHOPIFY_ALLOW_SYNC=true` |
+| 3 – orders | `main.py orders` | **every 10 minutes** | Shopify orders of the last 7 days → tables `orders` + `order_items` (new saved, changed updated); `on_new_order()` in `core/orders.py` is where later actions go |
+| 4 – webhooks | service `supplier-webhook` | always | `POST https://ggatebeds.io/shopify/webhook`: Shopify signature checked, saved once in table `webhook`; registered with `main.py webhooks register` |
 
 `--limit N` = stop after N products that are **new to Shopify** (for tests).
 No duplicates: a product whose link/SKU is already known is skipped; one whose SKU is already in Shopify is
 linked, not created again.
+
+**Job control**: `main.py status` (running jobs, schedule, webhook service), `stop <job> [supplier]` (clean
+stop like Ctrl+C, no automatic retry), `start <job> [suppliers] [--limit N]` (background, server),
+`schedule --off|--on list|sync|orders`. Each kind of job has its own lock (list, sync, orders can run at the
+same time, never two of one kind).
 
 ## 4. Business rules
 
@@ -102,10 +109,12 @@ setup_vps.sh / setup_mysql.sh / setup_webhook.sh / update_vps.sh   server script
 
 **Shopify**: Admin GraphQL API 2026-10, custom app with client ID + secret (client-credentials token kept in
 `access token.txt`, refreshed automatically). Scopes: write_products, write_inventory, read_locations,
-read_publications, write_publications.
+read_publications, write_publications, and (for orders) read_orders. Customer details in orders need
+Shopify's "Protected customer data" access.
 
 **Storage**: MySQL database `supplier_scraper` (user `scraper`), tables `beehive_products`,
-`birlea_products`, `julian_bowen_products`, `flair_products`, `gfw_products`. Column `shopify_id` links each
+`birlea_products`, `julian_bowen_products`, `flair_products`, `gfw_products`, plus `orders`, `order_items`
+and `webhook`. Column `shopify_id` links each
 row to its Shopify product. Excel is no longer used; old Excel data was **not** imported (fresh start).
 
 ## 6. Where it runs
@@ -144,15 +153,24 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 **Next** (full plan with stages 1–4 and the future order flow: `PLANNING.md`)
 - Check the results of the Julian Bowen / Flair / Beehive tests; run `fix-photos julian_bowen` for the 5 Julian
   Bowen products listed without photos.
+- Add the `read_orders` permission to the app; set `SHOPIFY_ALLOW_SYNC=true` in `.env`.
 - Turn on the schedule on the server: `.venv/bin/python main.py schedule`; delete the Windows tasks on the PC.
-- Shopify order webhook (e.g. `/shopify/orders`, HMAC check, save orders in MySQL) – what to do with orders
-  is still to be decided.
+- Register the webhooks: `.venv/bin/python main.py webhooks register`.
+- Future order flow (supplier check, cancel/refund or order from the supplier) – only when the owner says
+  (`PLANNING.md`).
 
 ---
 
 ## 8. Change log
 
 Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-12 (r52)** – Built PLANNING.md stages 1–4 (not the future order flow): Stage 1 moved to Monday;
+  Stage 2 checks the oldest first and a long cycle carries on; Stage 3 `orders` every 10 minutes into tables
+  `orders` + `order_items` (table named `orders` because `order` is reserved in MySQL); Stage 4
+  `/shopify/webhook` with signature check into table `webhook` and `webhooks list|register|delete`; commands
+  `status`, `start`, `stop`, `schedule --off/--on`; separate locks per job kind; orphan browsers only closed
+  when their program is gone.
 
 - **2026-12-12** – Owner's overall plan written to `PLANNING.md` (not built yet): Stage 1 weekly on Monday,
   Stage 2 daily and continuous until a cycle is complete, Stage 3 orders of the last 7 days every 10 minutes
@@ -182,7 +200,7 @@ Newest first. Each entry: date – what was asked – what changed.
 - **2026-12-12 (r45)** – Webhook endpoint https://ggatebeds.io/webhook → "Pong" (Caddy + systemd).
 - **2026-12-12 (r44)** – MySQL storage instead of Excel (`STORAGE=mysql`); no import of old Excel data.
 - **Server deployment** – Hostinger KVM 2, GitHub deploy key, `.env` only on the server, cron schedule
-  (Sunday 02:00 list, daily 06:00 sync), `run_job.sh` with lock + retry + logs.
+  (then Sunday 02:00 list, daily 06:00 sync), `run_job.sh` with lock + retry + logs.
 - **Bed-size names** – Double → 4'6 Double etc. for every supplier; colours unchanged.
 - **Flair photos** – downloaded gently by the program and uploaded to Shopify; repair of failed photos
   after listing (`fix-photos`); Flair description reader updated for the site redesign.

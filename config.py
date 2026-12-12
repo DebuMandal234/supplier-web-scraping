@@ -98,3 +98,12 @@ def markup(supplier: str) -> float:
         return float(v) if v else PRICE_MARKUP
     except ValueError:
         return PRICE_MARKUP
+
+# ---- Stage 3: orders (main.py orders, every 10 minutes) / Stage 4: Shopify webhooks
+ORDERS_DAYS = int(os.getenv("ORDERS_DAYS", "7") or 7)                 # fetch the orders of the last N days
+WEBHOOK_URL = os.getenv("WEBHOOK_URL", "https://ggatebeds.io/shopify/webhook").strip()
+SHOPIFY_WEBHOOK_TOPICS = [t.strip().upper().replace("/", "_") for t in
+                          os.getenv("SHOPIFY_WEBHOOK_TOPICS", "ORDERS_CREATE,ORDERS_UPDATED,ORDERS_CANCELLED").split(",")
+                          if t.strip()]
+# secret Shopify signs webhooks with (default: the app's client secret)
+SHOPIFY_WEBHOOK_SECRET = (os.getenv("SHOPIFY_WEBHOOK_SECRET", "") or os.getenv("SHOPIFY_CLIENT_SECRET", "")).strip()

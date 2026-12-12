@@ -8,8 +8,10 @@ Shopify. Column **A** of every tab is the **Shopify product ID**.
 
 | Step | Command | When | What it does |
 |---|---|---|---|
-| 1 – list | `python main.py list all` | now, then **every Sunday** | browses the supplier sites, saves **new** products to Excel and creates them in Shopify as **ACTIVE** and publishes them to the **Online Store**, in batches of 20 – **one API call per batch** (plus one quick duplicate check). The last, smaller batch is uploaded at the end. The Shopify ID goes to column A. |
-| 2 – sync | `python main.py sync all` | **every day** | no browsing: opens each listed product **directly by its link**, reads price + stock and sends only the changes to Shopify. |
+| 1 – list | `python main.py list all` | now, then **every Monday** | browses the supplier sites, saves **new** products to Excel and creates them in Shopify as **ACTIVE** and publishes them to the **Online Store**, in batches of 20 – **one API call per batch** (plus one quick duplicate check). The last, smaller batch is uploaded at the end. The Shopify ID goes to column A. |
+| 2 – sync | `python main.py sync all` | **every day** | no browsing: opens each listed product **directly by its link**, reads price + stock and sends only the changes to Shopify. Oldest check first, so a cycle that takes longer than a day carries on where it stopped. Needs `SHOPIFY_ALLOW_SYNC=true`. |
+| 3 – orders | `python main.py orders` | **every 10 minutes** | Shopify orders of the last 7 days → MySQL tables `orders` + `order_items` (new ones saved, changed ones updated). Needs the `read_orders` permission. |
+| 4 – webhooks | (service) | always | Shopify webhooks to https://ggatebeds.io/shopify/webhook are checked (signature) and saved in the table `webhook`. |
 
 **No duplicates:** a product is skipped when its link or its SKU is already in the supplier's tab, and it is
 linked (not created again) when its SKU is already in Shopify. Rows that failed to upload are retried on the
@@ -34,10 +36,16 @@ python main.py variant-images flair      # give each colour/size variant of list
 python main.py fix-photos flair          # re-add photos Shopify failed to download ("Media processing failed")
 python main.py delete-drafts "Julian Bowen"            # LIST draft products of that vendor (nothing deleted)
 python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them (+ their Excel rows)
-python main.py schedule                   # create the Windows tasks: list Sunday 02:00, sync daily 06:00
+python main.py schedule                   # server: list Monday 02:00, sync daily 06:00, orders every 10 min
+python main.py orders                     # STAGE 3 now: new orders of the last 7 days -> orders table
+python main.py webhooks register          # STAGE 4: register the Shopify order webhooks (list | delete <id>)
+python main.py status                     # what is running, the schedule, the webhook service
+python main.py stop sync                  # stop a running job (list | sync | orders ...), optionally: stop sync flair
+python main.py start sync all             # start a job in the background (server), e.g. start list flair --limit 5
+python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r51**.
+Every start prints `Supplier scraper version ...` – it should say **r52**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -211,7 +219,7 @@ The code comes from GitHub. **`.env`, `Supplier Data.xlsx`, `access token.txt` a
    ```
 3. Put `.env` on the server (`nano .env`, paste, Ctrl+O Enter Ctrl+X) and copy `Supplier Data.xlsx` into
    `/root/WebScraping` (VS Code Remote-SSH: drag the file into the folder).
-4. Test, then schedule (STEP 1 every Sunday 02:00, STEP 2 every day 06:00, UK time):
+4. Test, then schedule (STAGE 1 every Monday 02:00, STAGE 2 every day 06:00, STAGE 3 every 10 minutes, UK time):
    ```
    .venv/bin/python main.py shopify-check
    .venv/bin/python main.py list gfw --limit 5        # and each other supplier
@@ -254,6 +262,21 @@ curl https://ggatebeds.io/webhook         # -> Pong   (GET or POST)
 tail -f data/logs/webhook.log             # every request, with its body
 systemctl restart supplier-webhook        # after 'bash update_vps.sh' changed webhook_server.py
 ```
+
+## Orders and Shopify webhooks (Stage 3 + 4)
+
+* App permission needed: `read_orders` (dev.shopify.com → the app → Versions → add the scope → release, then
+  approve in the store). `shopify-check` lists it if missing. Customer name/email/address only come with
+  Shopify's "Protected customer data" access (requested in the app settings); without it orders are saved
+  without customer details.
+* `main.py orders` (cron every 10 minutes): orders of the last `ORDERS_DAYS` (7) days. Table `orders` = one row
+  per order (number, status, total, customer, address, items JSON, full order JSON); `order_items` = one row
+  per ordered item (Shopify product + variant ID, SKU, quantity, price) – the link to the supplier tables.
+* `main.py webhooks register` subscribes `SHOPIFY_WEBHOOK_TOPICS` (orders/create, orders/updated,
+  orders/cancelled) to `WEBHOOK_URL` (https://ggatebeds.io/shopify/webhook). Every webhook is checked with
+  Shopify's signature (app client secret) and saved once in the table `webhook` (topic, time, full payload).
+  After changing webhook_server.py: `systemctl restart supplier-webhook`.
+* Each kind of job has its own lock: list, sync and orders can run at the same time, never two of one kind.
 
 ## No garbage on the server
 

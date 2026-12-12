@@ -319,6 +319,8 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
         return None, None
     sheet = excel.SupplierSheet(name)
     todo = [(r, d) for r, d in sheet.rows() if str(d.get(SHOPIFY_ID_LABEL) or "").strip() and d.get(URL_LABEL)]
+    # oldest check first: a cycle that was stopped (or took more than a day) carries on where it stopped
+    todo.sort(key=lambda rd: str(rd[1].get(SYNC_LABEL) or ""))
     if limit:
         todo = todo[:limit]
     if not todo:

@@ -49,17 +49,65 @@ def _ddl(dialect, tbl):
             f"`updated_at` TEXT DEFAULT CURRENT_TIMESTAMP)"]
 
 
+# ---- order + webhook tables (Stage 3 / Stage 4)
+ORDER_TABLES = {
+    "orders": [
+        ("shopify_order_id", "VARCHAR(64) NOT NULL"), ("order_number", "VARCHAR(32) NOT NULL DEFAULT ''"),
+        ("created_at", "VARCHAR(40) NOT NULL DEFAULT ''"), ("shopify_updated_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+        ("financial_status", "VARCHAR(40) NOT NULL DEFAULT ''"), ("fulfillment_status", "VARCHAR(40) NOT NULL DEFAULT ''"),
+        ("cancelled_at", "VARCHAR(40) NOT NULL DEFAULT ''"), ("total", "VARCHAR(40) NOT NULL DEFAULT ''"),
+        ("currency", "VARCHAR(10) NOT NULL DEFAULT ''"), ("customer_name", "VARCHAR(255) NOT NULL DEFAULT ''"),
+        ("email", "VARCHAR(255) NOT NULL DEFAULT ''"), ("phone", "VARCHAR(64) NOT NULL DEFAULT ''"),
+        ("shipping_address_json", "LONGTEXT"), ("line_items_json", "LONGTEXT"), ("order_json", "LONGTEXT"),
+        ("first_seen", "VARCHAR(40) NOT NULL DEFAULT ''"), ("last_checked", "VARCHAR(40) NOT NULL DEFAULT ''"),
+    ],
+    "order_items": [
+        ("shopify_order_id", "VARCHAR(64) NOT NULL"), ("line_item_id", "VARCHAR(64) NOT NULL"),
+        ("product_id", "VARCHAR(64) NOT NULL DEFAULT ''"), ("variant_id", "VARCHAR(64) NOT NULL DEFAULT ''"),
+        ("sku", "VARCHAR(191) NOT NULL DEFAULT ''"), ("title", "VARCHAR(500) NOT NULL DEFAULT ''"),
+        ("variant_title", "VARCHAR(255) NOT NULL DEFAULT ''"), ("vendor", "VARCHAR(255) NOT NULL DEFAULT ''"),
+        ("quantity", "INT NOT NULL DEFAULT 0"), ("price", "VARCHAR(40) NOT NULL DEFAULT ''"),
+    ],
+    "webhook": [
+        ("received_at", "VARCHAR(40) NOT NULL DEFAULT ''"), ("topic", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("webhook_id", "VARCHAR(100) NULL"), ("shop", "VARCHAR(255) NOT NULL DEFAULT ''"),
+        ("api_version", "VARCHAR(20) NOT NULL DEFAULT ''"), ("triggered_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+        ("verified", "INT NOT NULL DEFAULT 0"), ("headers_json", "LONGTEXT"), ("payload", "LONGTEXT"),
+    ],
+}
+ORDER_INDEXES = {"orders": ("UNIQUE", "shopify_order_id"), "order_items": ("UNIQUE", "line_item_id"),
+                 "webhook": ("UNIQUE", "webhook_id")}
+
+
+def _extra_ddl(dialect):
+    out = []
+    for tbl, cols in ORDER_TABLES.items():
+        kind, col = ORDER_INDEXES[tbl]
+        defs = ", ".join(f"`{c}` {t}" for c, t in cols)
+        if dialect == "mysql":
+            out.append(f"CREATE TABLE IF NOT EXISTS `{tbl}` (`id` INT AUTO_INCREMENT PRIMARY KEY, {defs}, "
+                       f"{kind} KEY uk_{col} (`{col}`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 "
+                       f"COLLATE=utf8mb4_unicode_ci")
+        else:
+            out.append(f"CREATE TABLE IF NOT EXISTS `{tbl}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, {defs}, "
+                       f"{kind} (`{col}`))")
+    return out
+
+
 class Database:
     """Small wrapper: MySQL (PyMySQL) on the server; sqlite only for tests. SQL is written with %s."""
 
-    def __init__(self, conn=None, dialect="mysql"):
+    def __init__(self, conn=None, dialect="mysql", ensure_tables=True):
         self.dialect = dialect
         self.conn = conn or self._connect()
-        for name in config.SUPPLIERS:
-            for sql in _ddl(dialect, table(name)):
+        if ensure_tables:
+            for name in config.SUPPLIERS:
+                for sql in _ddl(dialect, table(name)):
+                    self.execute(sql)
+            for sql in _extra_ddl(dialect):
                 self.execute(sql)
-        self._move_old_products_table()
-        self.commit()
+            self._move_old_products_table()
+            self.commit()
 
     def _move_old_products_table(self):
         """r44 kept every supplier in one table `products`: move its rows into the supplier tables, drop it."""

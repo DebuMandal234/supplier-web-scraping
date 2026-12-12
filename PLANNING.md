@@ -1,6 +1,7 @@
 # PLANNING.md – the overall plan
 
-Plan only: nothing in this file is built until the owner says to build a part.
+Plan: nothing in this file is built until the owner says to build a part. Stages 1–4 and the commands are
+built (r52); the future order flow is not.
 Status per item: ✅ done · 🔜 next (agreed, waiting for the owner's "go") · 💭 future idea (don't build yet).
 
 ## The business in one line
@@ -11,7 +12,7 @@ the customer.
 
 ---
 
-## Stage 1 – Fetch new products ✅ (schedule change 🔜)
+## Stage 1 – Fetch new products ✅ (Monday schedule ✅ r52)
 
 - Loops over each supplier site and reads every product.
 - A product that isn't in the database yet is saved there and listed in Shopify (ACTIVE + Online Store,
@@ -21,11 +22,11 @@ the customer.
 
 | | Now | Planned |
 |---|---|---|
-| Day | Sunday 02:00 | **Monday** (time to confirm, e.g. 02:00 UK time) |
+| Day | Sunday 02:00 | **Monday 02:00** UK time ✅ |
 
 Command: `main.py list <supplier|all> [--limit N]`
 
-## Stage 2 – Daily price and stock update ✅ (continuous cycle 🔜)
+## Stage 2 – Daily price and stock update ✅ (continuous cycle ✅ r52)
 
 - Every morning it goes over each supplier's products **directly by their saved link** (no browsing), reads
   price and stock, and updates the Shopify product (by its Shopify ID) through the API, sending only what
@@ -36,7 +37,7 @@ Command: `main.py list <supplier|all> [--limit N]`
 
 Command: `main.py sync <supplier|all> [--limit N]`
 
-## Stage 3 – Fetch orders every 10 minutes 🔜
+## Stage 3 – Fetch orders every 10 minutes ✅ r52
 
 - A job runs **every 10 minutes**, asks Shopify for the orders of the **last 7 days** and saves those that
   aren't in the database yet. Orders already saved are skipped. Later it can also update an order's status
@@ -47,7 +48,8 @@ Command: `main.py sync <supplier|all> [--limit N]`
   Line items may also get their own table (`order_items`), which makes the later supplier lookup easier.
 - **Later:** more actions when a new order is found (see Future).
 
-To settle before building:
+Settled (r52): table name `orders` (+ `order_items`); customer details are saved when Shopify allows it.
+Still to do by the owner:
 - **Table name:** `order` is a reserved word in MySQL, so it causes errors in queries. Proposed name: **`orders`**.
 - **Shopify permission:** the app needs the `read_orders` scope. It's added in dev.shopify.com the same way
   as read_publications was.
@@ -58,7 +60,7 @@ To settle before building:
 
 Command: `main.py orders` (fetch new orders now), plus the 10-minute schedule.
 
-## Stage 4 – Shopify webhooks → `webhook` table 🔜
+## Stage 4 – Shopify webhooks → `webhook` table ✅ r52
 
 - Register Shopify webhooks to https://ggatebeds.io/… (e.g. `/shopify/webhook`) for the chosen topics, first
   `orders/create`, maybe also `orders/updated`, `orders/cancelled` and `refunds/create`.
@@ -72,17 +74,17 @@ Command: `main.py orders` (fetch new orders now), plus the 10-minute schedule.
   (a command such as `main.py webhooks register`, plus `main.py webhooks list`).
 - The existing `/webhook` test endpoint ("Pong") stays for Postman tests.
 
-## Command-line options 🔜
+## Command-line options ✅ r52
 
 | Want to … | Command (proposed) | State |
 |---|---|---|
-| fetch new orders now | `main.py orders` | 🔜 |
+| fetch new orders now | `main.py orders` | ✅ |
 | list N new products from one supplier | `main.py list flair --limit 5` | ✅ |
 | update price + stock now | `main.py sync flair` | ✅ |
-| see what's running | `main.py status` | 🔜 |
-| stop a running job | `main.py stop list` / `stop sync` / `stop orders` (optionally a supplier) | 🔜 |
-| start a job now (in the background) | `main.py start list flair` / `start sync all` / `start orders` | 🔜 |
-| turn a scheduled job off / on | `main.py schedule --off orders` / `--on orders` | 🔜 |
+| see what's running | `main.py status` | ✅ |
+| stop a running job | `main.py stop list` / `stop sync` / `stop orders` (optionally a supplier) | ✅ |
+| start a job now (in the background) | `main.py start list flair` / `start sync all` / `start orders` | ✅ |
+| turn a scheduled job off / on | `main.py schedule --off orders` / `--on orders` | ✅ |
 
 How start/stop will work: each running job writes a small lock file with its process number. `stop` ends that
 process cleanly, so the batch it's working on is uploaded and the browser closed. `start` runs the job in the

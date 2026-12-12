@@ -175,6 +175,7 @@ class ShopifyClient:
         need = ["read_products", "write_products", "read_inventory", "write_inventory"]
         if config.SHOPIFY_PRODUCT_STATUS == "ACTIVE" and config.SHOPIFY_PUBLISH_CHANNELS:
             need += ["read_publications", "write_publications"]   # to show products in the Online Store
+        need += ["read_orders"]                                    # Stage 3/4: orders + order webhooks
         have = set(scopes) | {s.replace("write_", "read_") for s in scopes}   # write_x includes read_x
         missing = [s for s in need if s not in have]
         return d["shop"], scopes, missing, self.location_id()
@@ -661,6 +662,47 @@ class ShopifyClient:
                  "failed ones can be deleted by hand in Shopify (or add the write_files permission to the app)",
                  first)
         return False
+
+    # ---- webhook subscriptions (Stage 4) - only changed by the 'webhooks' command, on the owner's request
+    def webhook_subscriptions(self):
+        try:
+            d = self.gql("{ webhookSubscriptions(first: 100) { nodes { id topic uri createdAt } } }")
+            return [{"id": n["id"], "topic": n["topic"], "url": n.get("uri") or "", "created": n.get("createdAt")}
+                    for n in (d.get("webhookSubscriptions") or {}).get("nodes") or []]
+        except ShopifyError as e:
+            if "uri" not in str(e):
+                raise
+        d = self.gql("{ webhookSubscriptions(first: 100) { nodes { id topic createdAt "
+                     "endpoint { ... on WebhookHttpEndpoint { callbackUrl } } } } }")
+        return [{"id": n["id"], "topic": n["topic"], "url": (n.get("endpoint") or {}).get("callbackUrl") or "",
+                 "created": n.get("createdAt")} for n in (d.get("webhookSubscriptions") or {}).get("nodes") or []]
+
+    def create_webhook(self, topic, url):
+        """topic like ORDERS_CREATE. Returns (id, error)."""
+        for field in ("uri", "callbackUrl"):
+            try:
+                d = self.gql("mutation($t: WebhookSubscriptionTopic!, $s: WebhookSubscriptionInput!) { "
+                             "webhookSubscriptionCreate(topic: $t, webhookSubscription: $s) { "
+                             "webhookSubscription { id } userErrors { field message } } }",
+                             {"t": topic, "s": {field: url, "format": "JSON"}})
+            except ShopifyError as e:
+                if field == "uri" and "uri" in str(e):
+                    continue          # older API: the address field is called callbackUrl
+                return None, str(e)[:300]
+            r = d.get("webhookSubscriptionCreate") or {}
+            if r.get("userErrors"):
+                return None, "; ".join(x["message"] for x in r["userErrors"])
+            return (r.get("webhookSubscription") or {}).get("id"), None
+        return None, "not created"
+
+    def delete_webhook(self, sub_id):
+        gid = sub_id if sub_id.startswith("gid://") else f"gid://shopify/WebhookSubscription/{sub_id}"
+        d = self.gql("mutation($id: ID!) { webhookSubscriptionDelete(id: $id) { deletedWebhookSubscriptionId "
+                     "userErrors { message } } }", {"id": gid})
+        r = d.get("webhookSubscriptionDelete") or {}
+        if r.get("userErrors"):
+            raise ShopifyError("; ".join(x["message"] for x in r["userErrors"]))
+        return r.get("deletedWebhookSubscriptionId")
 
     def repair_media(self, product_id, image_urls, images_by_sku=None):
         """Fix photos Shopify could not download ("Media processing failed"): remove the failed ones and add

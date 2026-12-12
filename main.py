@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-12 r51"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-12 r52"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -437,21 +437,152 @@ def cmd_fix_photos(args):
             sheet.close()
 
 
+def cmd_orders(args):
+    """STAGE 3: Shopify orders of the last N days -> table `orders` (new ones saved, changed ones updated)."""
+    if not _need_mysql():
+        return
+    from core import db, orders
+    from core.shopify import ShopifyError
+    shop = _shop()
+    if not shop:
+        return
+    try:
+        orders.run(shop, db.database(), args.days)
+    except ShopifyError as e:
+        log.error("Orders could not be fetched: %s", e)
+
+
+def cmd_webhooks(args):
+    """STAGE 4: Shopify webhook subscriptions (they send events to WEBHOOK_URL)."""
+    from core.shopify import ShopifyError
+    shop = _shop()
+    if not shop:
+        return
+    try:
+        if args.action == "register":
+            have = {(w["topic"], w["url"]) for w in shop.webhook_subscriptions()}
+            for t in config.SHOPIFY_WEBHOOK_TOPICS:
+                if (t, config.WEBHOOK_URL) in have:
+                    log.info("  %-20s already registered -> %s", t, config.WEBHOOK_URL)
+                    continue
+                wid, err = shop.create_webhook(t, config.WEBHOOK_URL)
+                if err:
+                    log.error("  %-20s NOT registered: %s", t, err)
+                else:
+                    log.info("  %-20s registered -> %s (%s)", t, config.WEBHOOK_URL, wid.rsplit("/", 1)[-1])
+        elif args.action == "delete":
+            if not args.id:
+                log.error("Give the ID to delete (see 'main.py webhooks list')")
+                return
+            log.info("Deleted webhook subscription %s", shop.delete_webhook(args.id))
+            return
+        subs = shop.webhook_subscriptions()
+        log.info("Webhook subscriptions in the store: %d", len(subs))
+        for w in subs:
+            log.info("  %-12s %-20s %s", w["id"].rsplit("/", 1)[-1], w["topic"], w["url"])
+    except ShopifyError as e:
+        log.error("Webhooks: %s", e)
+
+
+def cmd_status(args):
+    """What is running now, the schedule, the webhook service."""
+    import subprocess
+    from core import proc
+    jobs = proc.running()
+    log.info("Running jobs: %s", "none" if not jobs else "")
+    for j in jobs:
+        log.info("  %-10s %-30s process %-7s since %s", j["cmd"], " ".join(j["suppliers"]) or "-", j["pid"],
+                 j["started"])
+    if os.name == "nt":
+        return
+    cron = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+    inside, lines = False, []
+    for line in cron.splitlines():
+        if "supplier scraper >>>" in line:
+            inside = True
+        elif "supplier scraper <<<" in line:
+            inside = False
+        elif inside:
+            lines.append(line)
+    log.info("Schedule: %s", "not installed (run 'main.py schedule')" if not lines else "")
+    for line in lines:
+        off = line.startswith("#OFF#")
+        parts = line.replace("#OFF#", "").split()
+        log.info("  %-4s %-14s %s", "OFF" if off else "ON", " ".join(parts[:5]), " ".join(parts[6:]))
+    try:
+        st = subprocess.run(["systemctl", "is-active", "supplier-webhook"], capture_output=True, text=True).stdout
+        log.info("Webhook service: %s", st.strip() or "unknown")
+    except FileNotFoundError:
+        pass
+
+
+def cmd_stop(args):
+    from core import proc
+    proc.stop(args.job, args.supplier)
+
+
+def cmd_start(args):
+    from core import proc
+    bad = [x for x in args.supplier or [] if x not in config.SUPPLIERS + ["all"]]
+    if bad:
+        log.error("Unknown supplier %s - choose from: %s, all", ", ".join(bad), ", ".join(config.SUPPLIERS))
+        return
+    argv = [args.job] + list(args.supplier or [])
+    if args.job in ("list", "sync", "upload", "fix-photos") and not args.supplier:
+        log.error("Say which supplier(s), e.g.  main.py start %s flair   or   main.py start %s all", args.job, args.job)
+        return
+    if args.limit:
+        argv += ["--limit", str(args.limit)]
+    try:
+        logs = proc.start(argv)
+    except RuntimeError as e:
+        log.error("%s", e)
+        return
+    log.info("Started in the background: main.py %s  (log: %s, see it with 'main.py status')", " ".join(argv),
+             logs)
+
+
 def _schedule_linux(args, here, logs):
     """Linux server (VPS): two cron jobs, run through run_job.sh (no overlapping runs, one retry, logs).
     cron starts by itself when the server boots, so the jobs keep running after a restart."""
     import subprocess
     job = os.path.join(here, "run_job.sh")
     os.chmod(job, 0o755)
+    begin, end = "# >>> supplier scraper >>>", "# <<< supplier scraper <<<"
+    old = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+    if args.off or args.on:                 # switch one scheduled job off / on (the line is kept, commented)
+        what, turn_on = (args.on, True) if args.on else (args.off, False)
+        if begin not in old:
+            log.error("No schedule installed yet - run 'main.py schedule' first")
+            return
+        lines, inside, hit = [], False, False
+        for line in old.splitlines():
+            if line.strip() == begin:
+                inside = True
+            elif line.strip() == end:
+                inside = False
+            elif inside and f"run_job.sh {what} " in line + " ":
+                hit = True
+                bare = line[len("#OFF#"):].lstrip() if line.startswith("#OFF#") else line
+                line = bare if turn_on else f"#OFF# {bare}"
+            lines.append(line)
+        if not hit:
+            log.error("'%s' is not in the schedule (scheduled jobs: list, sync, orders)", what)
+            return
+        r = subprocess.run(["crontab", "-"], input="\n".join(lines) + "\n", text=True, capture_output=True)
+        if r.returncode:
+            log.error("Could not change the cron jobs: %s", (r.stderr or r.stdout).strip())
+        else:
+            log.info("Scheduled job '%s' is now %s", what, "ON" if turn_on else "OFF")
+        return
     lh, lm = args.list_time.split(":")
     sh, sm = args.sync_time.split(":")
-    begin, end = "# >>> supplier scraper >>>", "# <<< supplier scraper <<<"
     block = "\n".join([
         begin,
-        f"{int(lm)} {int(lh)} * * 0 {job} list all",
+        f"{int(lm)} {int(lh)} * * 1 {job} list all",
         f"{int(sm)} {int(sh)} * * * {job} sync all",
+        f"*/10 * * * * {job} orders",
         end])
-    old = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
     keep, skip = [], False
     for line in old.splitlines():
         if line.strip() == begin:
@@ -466,8 +597,12 @@ def _schedule_linux(args, here, logs):
         log.error("Could not install the cron jobs: %s", (r.stderr or r.stdout).strip())
         return
     log.info("Scheduled on this server (server time %s):", time_zone())
-    log.info("  STEP 1 list all : every Sunday at %s", args.list_time)
-    log.info("  STEP 2 sync all : every day at %s", args.sync_time)
+    log.info("  STAGE 1 list all : every Monday at %s", args.list_time)
+    log.info("  STAGE 2 sync all : every day at %s (a cycle still running carries on; oldest checks first)",
+             args.sync_time)
+    log.info("  STAGE 3 orders   : every 10 minutes (orders of the last %d days)", config.ORDERS_DAYS)
+    if config.STORAGE != "mysql":
+        log.warning("  'orders' needs STORAGE=mysql - it will only log errors until then")
     log.info("Logs: %s  (one file per run). See the jobs with: crontab -l", logs)
 
 
@@ -495,6 +630,8 @@ def cmd_db_check(args):
     for name in config.SUPPLIERS:
         n = d.execute(f"SELECT COUNT(*), SUM(shopify_id<>'') FROM `{db.table(name)}`").fetchone()
         log.info("  %-24s %5d products, %5d in Shopify", db.table(name), n[0] or 0, int(n[1] or 0))
+    for t in ("orders", "order_items", "webhook"):
+        log.info("  %-24s %5d rows", t, d.execute(f"SELECT COUNT(*) FROM `{t}`").fetchone()[0] or 0)
 
 
 def cmd_import_excel(args):
@@ -537,7 +674,7 @@ def cmd_schedule(args):
     os.makedirs(logs, exist_ok=True)
     tasks = [
         ("Supplier scraper - STEP 1 weekly list", f'cmd /c ""{py}" "{main_py}" list all >> "{logs}\\list.log" 2>&1"',
-         ["/sc", "weekly", "/d", "SUN", "/st", args.list_time]),
+         ["/sc", "weekly", "/d", "MON", "/st", args.list_time]),
         ("Supplier scraper - STEP 2 daily sync", f'cmd /c ""{py}" "{main_py}" sync all >> "{logs}\\sync.log" 2>&1"',
          ["/sc", "daily", "/st", args.sync_time]),
     ]
@@ -634,9 +771,11 @@ def main():
     s = sub.add_parser("shopify-check", help="test the Shopify connection and permissions")
     s.set_defaults(fn=cmd_shopify_check)
 
-    s = sub.add_parser("schedule", help="schedule: list every Sunday, sync every day (Windows tasks or Linux cron)")
-    s.add_argument("--list-time", default="02:00", help="Sunday start time for STEP 1 (default 02:00)")
-    s.add_argument("--sync-time", default="06:00", help="daily start time for STEP 2 (default 06:00)")
+    s = sub.add_parser("schedule", help="schedule: list every Monday, sync every day, orders every 10 min (cron)")
+    s.add_argument("--list-time", default="02:00", help="Monday start time for STAGE 1 (default 02:00)")
+    s.add_argument("--sync-time", default="06:00", help="daily start time for STAGE 2 (default 06:00)")
+    s.add_argument("--off", choices=["list", "sync", "orders"], help="switch one scheduled job off")
+    s.add_argument("--on", choices=["list", "sync", "orders"], help="switch one scheduled job on again")
     s.set_defaults(fn=cmd_schedule)
 
     s = sub.add_parser("db-check", help="MySQL: test the connection and show products per supplier")
@@ -651,10 +790,37 @@ def main():
     s.add_argument("file", nargs="?", help="output file (default: 'Supplier Data - export <date>.xlsx')")
     s.set_defaults(fn=cmd_export_excel)
 
+    s = sub.add_parser("orders", help="STAGE 3: save new Shopify orders (last 7 days) in the orders table")
+    s.add_argument("--days", type=int, default=None, help="how many days back (default ORDERS_DAYS = 7)")
+    s.set_defaults(fn=cmd_orders)
+
+    s = sub.add_parser("webhooks", help="STAGE 4: Shopify webhooks: list | register | delete <id>")
+    s.add_argument("action", choices=["list", "register", "delete"])
+    s.add_argument("id", nargs="?", help="webhook subscription ID (for delete)")
+    s.set_defaults(fn=cmd_webhooks)
+
+    s = sub.add_parser("status", help="what is running now, the schedule and the webhook service")
+    s.set_defaults(fn=cmd_status)
+
+    s = sub.add_parser("stop", help="stop a running job: stop list|sync|orders|... [supplier ...]")
+    s.add_argument("job", choices=["list", "sync", "orders", "upload", "fix-photos", "scrape", "variant-images",
+                                   "fix-stock", "activate"])
+    s.add_argument("supplier", nargs="*", help="only this supplier's run (default: every run of that job)")
+    s.set_defaults(fn=cmd_stop)
+
+    s = sub.add_parser("start", help="start a job in the background: start list flair --limit 5 | start sync all | "
+                                     "start orders")
+    s.add_argument("job", choices=["list", "sync", "orders", "upload", "fix-photos"])
+    s.add_argument("supplier", nargs="*", default=[], help="supplier(s) or all")
+    s.add_argument("--limit", type=int, default=None)
+    s.set_defaults(fn=cmd_start)
+
     s = sub.add_parser("cleanup", help="delete old JSON / debug / test files")
     s.set_defaults(fn=cmd_cleanup)
 
     args = ap.parse_args()
+    from core import proc
+    proc.register(args.cmd, getattr(args, "supplier", None) or [])
     args.fn(args)
     return 1 if _ErrorCounter.errors else 0
 

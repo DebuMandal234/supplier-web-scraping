@@ -144,17 +144,20 @@ git pull
 **No garbage**: per-run Chrome profile deleted on exit (cache max 50 MB), leftovers cleaned after 24 h,
 logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clean` after installs.
 
-## 7. Current status (2026-12-12)
+## 7. Current status (2026-12-13)
 
 - Server set up: Chrome, MySQL, webhook, Shopify connection all OK.
+- Schedule installed on the server (2026-12-13): list Monday 02:00, sync daily 06:00, orders every 10 min.
+- Stage 3 verified: `orders --days 60` saved 19 orders (#1132–#1150) with their items. Customer details are
+  missing until the app gets Shopify's "Protected customer data" access.
 - Server tests with `--limit 5`: GFW OK, Birlea OK (after the virtual screen fix), Julian Bowen, Flair and
   Beehive run; Beehive Zara sofas came out as Draft as intended.
 
 **Next** (full plan with stages 1–4 and the future order flow: `PLANNING.md`)
 - Check the results of the Julian Bowen / Flair / Beehive tests; run `fix-photos julian_bowen` for the 5 Julian
   Bowen products listed without photos.
-- Add the `read_orders` permission to the app; set `SHOPIFY_ALLOW_SYNC=true` in `.env`.
-- Turn on the schedule on the server: `.venv/bin/python main.py schedule`; delete the Windows tasks on the PC.
+- Request "Protected customer data" access (name, email, phone, address) for the app; set
+  `SHOPIFY_ALLOW_SYNC=true` in `.env`; delete the old Windows tasks on the PC.
 - Register the webhooks: `.venv/bin/python main.py webhooks register`.
 - Future order flow (supplier check, cancel/refund or order from the supplier) – only when the owner says
   (`PLANNING.md`).

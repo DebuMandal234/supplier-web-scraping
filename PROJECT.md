@@ -150,6 +150,8 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 - Schedule installed on the server (2026-12-13): list Monday 02:00, sync daily 06:00, orders every 10 min.
 - Stage 3 verified: `orders --days 60` saved 19 orders (#1132–#1150) with their items. Customer details are
   missing until the app gets Shopify's "Protected customer data" access.
+- Stage 4 webhooks registered (2026-12-13): ORDERS_CREATE, ORDERS_UPDATED, ORDERS_CANCELLED ->
+  https://ggatebeds.io/shopify/webhook.
 - Server tests with `--limit 5`: GFW OK, Birlea OK (after the virtual screen fix), Julian Bowen, Flair and
   Beehive run; Beehive Zara sofas came out as Draft as intended.
 
@@ -158,7 +160,6 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
   Bowen products listed without photos.
 - Request "Protected customer data" access (name, email, phone, address) for the app; set
   `SHOPIFY_ALLOW_SYNC=true` in `.env`; delete the old Windows tasks on the PC.
-- Register the webhooks: `.venv/bin/python main.py webhooks register`.
 - Future order flow (supplier check, cancel/refund or order from the supplier) – only when the owner says
   (`PLANNING.md`).
 

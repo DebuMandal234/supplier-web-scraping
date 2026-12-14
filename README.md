@@ -14,7 +14,10 @@ Shopify. Column **A** of every tab is the **Shopify product ID**.
 | 4 – webhooks | (service) | always | Shopify webhooks to https://ggatebeds.io/shopify/webhook are checked (signature) and saved in the table `webhook`. |
 
 **No duplicates:** a product is skipped when its link or its SKU is already in the supplier's tab, and it is
-linked (not created again) when its SKU is already in Shopify. Rows that failed to upload are retried on the
+linked (not created again) when its SKU is already in Shopify as the same product. **One supplier product = one
+Shopify product, as on the supplier site:** an existing Shopify product that combines several supplier products
+as variants (e.g. "Bellevue Oak Bed" with Double + King, two products at Birlea) is not linked - the supplier
+product gets its own Shopify product. Rows that failed to upload are retried on the
 next run.
 
 ## Run (VS Code → Terminal, or Command Prompt)
@@ -45,7 +48,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r53**.
+Every start prints `Supplier scraper version ...` – it should say **r54**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.

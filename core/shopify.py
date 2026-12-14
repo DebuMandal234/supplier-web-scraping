@@ -247,16 +247,26 @@ class ShopifyClient:
         return cid
 
     # ------------------------------------------------------------------ step 1: listing
+    @staticmethod
+    def _fits(p, variants_count):
+        """Is an existing Shopify product the SAME product as this supplier product (not one that merges several
+        supplier products into variants)? It may not have more variants than the supplier product has."""
+        return int(variants_count or 0) <= max(1, len(p.variants or []))
+
     def find_existing(self, p):
-        """Product already in Shopify? By SKU (any variant), else by exact title + vendor. Returns product ID or None."""
+        """Product already in Shopify? By SKU (any variant), else by exact title + vendor. Returns product ID or None.
+        A Shopify product that holds more variants than the supplier product (several supplier products merged into
+        one) doesn't count: every supplier product gets its own Shopify product, as on the supplier site."""
         skus = [s for s in [p.sku] + [v.get("sku") for v in p.variants] if s]
         for sku in list(dict.fromkeys(skus))[:3]:
             safe = str(sku).replace('"', "")
-            d = self.gql('query($q:String!){ productVariants(first: 1, query: $q) { nodes { sku product { id } } } }',
-                         {"q": f'sku:"{safe}"'})
+            d = self.gql('query($q:String!){ productVariants(first: 5, query: $q) { nodes { sku '
+                         'product { id variantsCount { count } } } } }', {"q": f'sku:"{safe}"'})
             for n in d["productVariants"]["nodes"]:
                 if (n.get("sku") or "").lower() == str(sku).lower():
-                    return n["product"]["id"]
+                    if self._fits(p, ((n["product"].get("variantsCount") or {}).get("count"))):
+                        return n["product"]["id"]
+                    self._note_merged(p, n["product"]["id"])
         if not skus and p.title:
             vendor = config.SUPPLIER_NAMES.get(p.supplier, p.supplier)
             q = 'title:"{}" AND vendor:"{}"'.format(p.title.replace('"', ""), (p.brand or vendor).replace('"', ""))
@@ -265,6 +275,10 @@ class ShopifyClient:
                 if n["title"].strip().lower() == p.title.strip().lower():
                     return n["id"]
         return None
+
+    def _note_merged(self, p, pid):
+        log.info("  '%s': Shopify product %s has this SKU but combines several supplier products as variants - "
+                 "not linked; listed as its own product (as on the supplier site)", p.title, pid.rsplit("/", 1)[-1])
 
     def product_input(self, p):
         supplier_name = config.SUPPLIER_NAMES.get(p.supplier, p.supplier)
@@ -364,7 +378,8 @@ class ShopifyClient:
             sku = next((s for s in [p.sku] + [v.get("sku") for v in p.variants] if s), "")
             if sku:
                 q = 'sku:"{}"'.format(str(sku).replace('"', ""))
-                parts.append(f"c{i}: productVariants(first: 1, query: $q{i}) {{ nodes {{ sku product {{ id }} }} }}")
+                parts.append(f"c{i}: productVariants(first: 5, query: $q{i}) {{ nodes {{ sku product {{ id "
+                             f"variantsCount {{ count }} }} }} }}")
             else:
                 vendor = p.brand or config.SUPPLIER_NAMES.get(p.supplier, p.supplier)
                 q = 'title:"{}" AND vendor:"{}"'.format(p.title.replace('"', ""), vendor.replace('"', ""))
@@ -381,7 +396,10 @@ class ShopifyClient:
             found = None
             for n in nodes:
                 if keys[i] and (n.get("sku") or "").lower() == str(keys[i]).lower():
-                    found = n["product"]["id"]
+                    if self._fits(p, ((n["product"].get("variantsCount") or {}).get("count"))):
+                        found = n["product"]["id"]
+                    else:
+                        self._note_merged(p, n["product"]["id"])
                 elif not keys[i] and n.get("title", "").strip().lower() == p.title.strip().lower():
                     found = n["id"]
                 if found:

@@ -68,6 +68,10 @@ same time, never two of one kind).
   Small Double → 4'0 Small Double, Double → 4'6 Double, King → 5'0 King, Superking → 6'0 Superking
   (synonyms King Size / Super King accepted). Anything else (colours) unchanged.
 - Product type = most specific supplier category; vendor = supplier (or brand); supplier metafields kept.
+- **Same structure as the supplier site**: one supplier product = one Shopify product. Variants only when the
+  supplier product itself has them (e.g. Flair sizes/colours); separate supplier products (e.g. Birlea 135cm and
+  150cm Bellevue) are never merged into one product. An existing Shopify product that merges several supplier
+  products is not linked.
 
 **Stock**: exact numbers where the supplier shows them; "in stock" without a number = 5; back order = 0;
 a product missing from the supplier site for 2 daily runs in a row → 0 (never deleted).
@@ -168,6 +172,11 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 ## 8. Change log
 
 Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-14 (r54)** – Owner: keep products exactly as on the supplier site, never merge separate supplier
+  products (same SKU family) into variants of one product - for every supplier. Linking to an existing Shopify
+  product now only happens when that product has no more variants than the supplier product; otherwise the
+  supplier product is listed as its own product.
 
 - **2026-12-14 (r53)** – Owner found "Bellevue Oak Bed" (an existing Shopify product, ID 15842392932732, with
   variants Double = BEVB46OAK and King = BEVB5OAK) showing the same price and stock for both sizes. Cause: the

@@ -45,7 +45,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r52**.
+Every start prints `Supplier scraper version ...` – it should say **r53**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.

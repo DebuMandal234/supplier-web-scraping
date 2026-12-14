@@ -207,7 +207,7 @@ def fix_stock(name, sheet, shop):
             continue
         items = []
         for sv, v in _match(sp["variants"]["nodes"], p.variants or []):
-            if v is None:
+            if v is None or v is SKIP:
                 continue
             qty = stock_qty(v.get("in_stock"), p.availability, v.get("qty"))
             level = sv["inventoryItem"].get("inventoryLevel")
@@ -232,16 +232,30 @@ def _missing_runs(status):
     return int(m.group(1)) if m else 0
 
 
+SKIP = object()     # a Shopify variant that belongs to another supplier row - leave it alone
+
+
 def _match(shop_variants, supplier_variants):
-    """Pair Shopify variants with the supplier's variants: by SKU, else by position."""
-    by_sku = {str(v.get("sku") or "").lower(): v for v in supplier_variants if v.get("sku")}
+    """Pair Shopify variants with the supplier's variants: by SKU, else by position.
+    One Shopify product can hold several supplier rows (e.g. an existing product "Bellevue Oak Bed" with the
+    variants Double = BEVB46OAK and King = BEVB5OAK, which are two separate products at Birlea). A supplier row
+    with ONE variant may only change the Shopify variant with ITS SKU; the other variants get SKIP (they are
+    updated by their own row). Only a supplier product with several variants of its own (e.g. Flair sizes)
+    marks a missing SKU as no longer offered (None -> stock 0)."""
+    by_sku = {str(v.get("sku") or "").strip().lower(): v for v in supplier_variants if v.get("sku")}
     pairs = []
     for i, sv in enumerate(shop_variants):
-        v = by_sku.get(str(sv.get("sku") or "").lower())
-        if v is None and len(shop_variants) == len(supplier_variants) and not (by_sku and sv.get("sku")):
-            v = supplier_variants[i]
-        if v is None and len(supplier_variants) == 1:
-            v = supplier_variants[0]
+        sku = str(sv.get("sku") or "").strip().lower()
+        v = by_sku.get(sku) if sku else None
+        if v is None:
+            if sku and by_sku:                                   # another SKU than this supplier row has
+                v = None if len(supplier_variants) > 1 else SKIP
+            elif len(shop_variants) == len(supplier_variants):  # no SKUs to compare: same position
+                v = supplier_variants[i]
+            elif len(shop_variants) == 1 and len(supplier_variants) == 1:
+                v = supplier_variants[0]
+            else:
+                v = SKIP
         pairs.append((sv, v))
     return pairs
 
@@ -255,6 +269,8 @@ def sync_product(name, shop, pid, p):
     updates, stock, n_price = [], [], 0
     for sv, v in _match(sp["variants"]["nodes"], p.variants or []):
         item = sv["inventoryItem"]
+        if v is SKIP:
+            continue
         if v is None:
             # this size/colour is no longer offered on the supplier page (sold out) -> stock 0 in Shopify
             level = item.get("inventoryLevel")

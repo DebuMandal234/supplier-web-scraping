@@ -169,6 +169,12 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-14 (r53)** – Owner found "Bellevue Oak Bed" (an existing Shopify product, ID 15842392932732, with
+  variants Double = BEVB46OAK and King = BEVB5OAK) showing the same price and stock for both sizes. Cause: the
+  two Birlea products were linked to that one Shopify product by SKU, and the daily sync gave each row's price
+  and stock to ALL variants (the last row won: £569.99, 20+20 stock). Fix: a supplier row with one variant now
+  only changes the Shopify variant with its own SKU; the next sync corrects the prices/stock.
+
 - **2026-12-12 (r52)** – Built PLANNING.md stages 1–4 (not the future order flow): Stage 1 moved to Monday;
   Stage 2 checks the oldest first and a long cycle carries on; Stage 3 `orders` every 10 minutes into tables
   `orders` + `order_items` (table named `orders` because `order` is reserved in MySQL); Stage 4

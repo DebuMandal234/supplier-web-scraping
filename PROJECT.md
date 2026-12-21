@@ -73,6 +73,11 @@ same time, never two of one kind).
   150cm Bellevue) are never merged into one product. An existing Shopify product that merges several supplier
   products is not linked.
 
+**Descriptions (AI)**: new listings of the suppliers in `AI_REWRITE_SUPPLIERS` (now: Flair) are rewritten
+once by Claude (Sonnet 5.5) as G-Gate Beds' own product page – supplier/trade wording removed, all facts kept,
+plus an SEO meta description. Original kept in `description_original`; existing listings untouched; if the API
+fails the product waits for the next run. Preview: `main.py rewrite-preview flair`.
+
 **Stock**: exact numbers where the supplier shows them; "in stock" without a number = 5; back order = 0;
 a product missing from the supplier site for 2 daily runs in a row → 0 (never deleted).
 
@@ -172,6 +177,11 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 ## 8. Change log
 
 Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-21 (r55)** – Flair descriptions confused customers (written as the supplier's site). Claude API
+  rewrite for NEW listings only, Flair only, other suppliers addable via `AI_REWRITE_SUPPLIERS`; model Sonnet 5.5;
+  original kept in new column `description_original` (added to existing tables automatically);
+  `rewrite-preview` command. Needs `ANTHROPIC_API_KEY` in `.env`.
 
 - **2026-12-14 (r54)** – Owner: keep products exactly as on the supplier site, never merge separate supplier
   products (same SKU family) into variants of one product - for every supplier. Linking to an existing Shopify

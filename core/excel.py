@@ -33,7 +33,9 @@ FIXED_COLUMNS = [
     ("specs_json", "Specs (JSON)"), ("breadcrumbs", "Breadcrumbs"), ("url", "Product URL"),
     ("scraped_at", "Scraped at"), ("payload_json", "Shopify payload (JSON, for POST products.json)"),
     ("shopify_status", STATUS_LABEL), ("synced_at", SYNC_LABEL),
+    ("description_original", "Description (original, before AI rewrite)"),
 ]
+ORIGINAL_DESC_LABEL = "Description (original, before AI rewrite)"
 URL_LABEL = "Product URL"
 PAYLOAD_LABEL = "Shopify payload (JSON, for POST products.json)"
 CELL_LIMIT = 32000  # Excel max is 32767 characters per cell

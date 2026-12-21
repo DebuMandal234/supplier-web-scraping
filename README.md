@@ -48,7 +48,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r54**.
+Every start prints `Supplier scraper version ...` – it should say **r55**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -265,6 +265,19 @@ curl https://ggatebeds.io/webhook         # -> Pong   (GET or POST)
 tail -f data/logs/webhook.log             # every request, with its body
 systemctl restart supplier-webhook        # after 'bash update_vps.sh' changed webhook_server.py
 ```
+
+## AI description rewrite (Claude API)
+
+New listings of the suppliers in `AI_REWRITE_SUPPLIERS` (default `flair`) get their description rewritten by
+Claude (`AI_REWRITE_MODEL`, default Sonnet 5.5) just before they are listed, so it reads as G-Gate Beds' own
+product page: supplier / trade / wholesale wording removed, every product fact kept, plus an SEO meta description.
+* Needs `ANTHROPIC_API_KEY` in `.env`. Without it products are listed with the supplier's text (a warning says so).
+* Rewritten once per product; the original is kept in the column `description_original`. Products already
+  listed are not changed. Daily syncs never call the API.
+* API not reachable: the product waits and is tried again on the next run.
+* Add another supplier: `AI_REWRITE_SUPPLIERS=flair,beehive` (or `all`).
+* Test without changing anything: `main.py rewrite-preview flair [--sku SKU]` prints before / after.
+* Cost: about 1p per product with Sonnet 5.5.
 
 ## Orders and Shopify webhooks (Stage 3 + 4)
 

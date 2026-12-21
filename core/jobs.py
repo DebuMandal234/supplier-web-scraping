@@ -11,13 +11,14 @@ STEP 2  sync  (daily)
     No category browsing: every product that has a Shopify ID is opened directly by its link, its price and
     stock are read and only the changes are sent to Shopify (price, compare-at, cost, stock quantity).
 """
+import json
 import logging
 import re
 from datetime import datetime
 
 import config
 from core import excel
-from core.excel import SHOPIFY_ID_LABEL, STATUS_LABEL, SYNC_LABEL, URL_LABEL, product_from_row
+from core.excel import ORIGINAL_DESC_LABEL, SHOPIFY_ID_LABEL, STATUS_LABEL, SYNC_LABEL, URL_LABEL, product_from_row
 from core.pricing import selling_price
 from core.titles import proper_case
 from core.shopify import ShopifyError, listing_status, money, stock_qty
@@ -30,6 +31,43 @@ def _now():
 
 
 # ---------------------------------------------------------------------------------------------- STEP 1
+_warned_no_key = set()
+
+
+def _ai_description(name, sheet, r, d, p):
+    """New listings of the suppliers in AI_REWRITE_SUPPLIERS: rewrite the description with Claude once (original
+    kept in its own column). Returns False when the product should wait (rewrite failed)."""
+    from core import rewrite
+    if not rewrite.wanted(name) or str(d.get(ORIGINAL_DESC_LABEL) or "").strip():
+        return True
+    if not rewrite.enabled():
+        if name not in _warned_no_key:
+            _warned_no_key.add(name)
+            log.warning("[%s] AI description rewrite is on for %s but ANTHROPIC_API_KEY is not in .env - listed "
+                        "with the supplier's description", name, name)
+        return True
+    try:
+        new_html, text, meta = rewrite.rewrite(p)
+    except rewrite.RewriteError as e:
+        sheet.set(r, STATUS_LABEL, f"waiting for description rewrite ({_now()}): {e}")
+        log.error("[%s]   description rewrite failed - not listed yet, tried again next run: %s (%s)", name,
+                  p.title, e)
+        return False
+    sheet.set(r, ORIGINAL_DESC_LABEL, json.dumps({"short": p.short_description, "html": p.description,
+                                                 "text": p.description_text, "meta": p.meta_description},
+                                                ensure_ascii=False))
+    sheet.set(r, "Description (HTML)", new_html)
+    sheet.set(r, "Description (text)", text)
+    sheet.set(r, "Short description", "")
+    p.description, p.description_text, p.short_description = new_html, text, ""
+    if meta:
+        sheet.set(r, "Meta description", meta)
+        p.meta_description = meta
+    sheet.flush()
+    log.info("[%s]   description rewritten for %s: %s", name, config.STORE_NAME, p.title)
+    return True
+
+
 def upload_rows(name, sheet, shop, rows):
     """Create the products of these Excel rows in Shopify (ONE API call for the batch) and write their IDs
     to column A."""
@@ -40,6 +78,8 @@ def upload_rows(name, sheet, shop, rows):
             continue
         p = product_from_row(d)
         p.supplier = p.supplier or name
+        if not _ai_description(name, sheet, r, d, p):
+            continue                       # rewrite failed: waits, tried again on the next run
         batch.append((r, p))
     if not batch:
         return 0, 0

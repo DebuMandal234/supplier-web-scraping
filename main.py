@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-14 r54"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-21 r55"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -437,6 +437,35 @@ def cmd_fix_photos(args):
             sheet.close()
 
 
+def cmd_rewrite_preview(args):
+    """Rewrite one product's description with Claude and print before / after. Nothing is saved or listed."""
+    import json as _json
+    from core import excel, rewrite
+    from core.excel import ORIGINAL_DESC_LABEL, product_from_row
+    if not rewrite.enabled():
+        log.error("ANTHROPIC_API_KEY is not in .env")
+        return
+    sheet = excel.SupplierSheet(args.supplier)
+    rows = [(r, d) for r, d in sheet.rows() if not args.sku or str(d.get("SKU") or "").lower() == args.sku.lower()]
+    if not rows:
+        log.error("No product found%s", f" with SKU {args.sku}" if args.sku else "")
+        return
+    r, d = rows[-1]
+    p = product_from_row(d)
+    if str(d.get(ORIGINAL_DESC_LABEL) or "").strip():      # already rewritten: preview from the original
+        o = _json.loads(d[ORIGINAL_DESC_LABEL])
+        p.short_description, p.description, p.description_text = o.get("short", ""), o.get("html", ""), o.get("text", "")
+    log.info("Product: %s  (model %s)", p.title, config.AI_REWRITE_MODEL)
+    log.info("----- BEFORE -----\n%s", (p.short_description + "\n" if p.short_description else "") +
+             (p.description or p.description_text))
+    try:
+        h, _, meta = rewrite.rewrite(p)
+    except rewrite.RewriteError as e:
+        log.error("Rewrite failed: %s", e)
+        return
+    log.info("----- AFTER -----\n%s\n----- META -----\n%s", h, meta)
+
+
 def cmd_orders(args):
     """STAGE 3: Shopify orders of the last N days -> table `orders` (new ones saved, changed ones updated)."""
     if not _need_mysql():
@@ -789,6 +818,11 @@ def main():
     s = sub.add_parser("export-excel", help="MySQL: write the database into an Excel file")
     s.add_argument("file", nargs="?", help="output file (default: 'Supplier Data - export <date>.xlsx')")
     s.set_defaults(fn=cmd_export_excel)
+
+    s = sub.add_parser("rewrite-preview", help="show the AI-rewritten description of one product (changes nothing)")
+    s.add_argument("supplier", choices=config.SUPPLIERS)
+    s.add_argument("--sku", default="", help="product SKU (default: the newest product of that supplier)")
+    s.set_defaults(fn=cmd_rewrite_preview)
 
     s = sub.add_parser("orders", help="STAGE 3: save new Shopify orders (last 7 days) in the orders table")
     s.add_argument("--days", type=int, default=None, help="how many days back (default ORDERS_DAYS = 7)")

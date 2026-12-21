@@ -107,3 +107,11 @@ SHOPIFY_WEBHOOK_TOPICS = [t.strip().upper().replace("/", "_") for t in
                           if t.strip()]
 # secret Shopify signs webhooks with (default: the app's client secret)
 SHOPIFY_WEBHOOK_SECRET = (os.getenv("SHOPIFY_WEBHOOK_SECRET", "") or os.getenv("SHOPIFY_CLIENT_SECRET", "")).strip()
+
+# ---- AI description rewrite (Claude API) for new listings: the supplier's description is rewritten so it reads
+# as G-Gate Beds' own listing (no supplier / trade wording). Only for the suppliers listed here.
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
+AI_REWRITE_SUPPLIERS = [x.strip().lower() for x in os.getenv("AI_REWRITE_SUPPLIERS", "flair").split(",") if x.strip()]
+AI_REWRITE_MODEL = os.getenv("AI_REWRITE_MODEL", "claude-sonnet-5-5").strip()
+STORE_NAME = os.getenv("STORE_NAME", "G-Gate Beds").strip()
+AI_REWRITE_EXTRA = os.getenv("AI_REWRITE_EXTRA", "").strip()    # extra instructions for the rewrite (optional)

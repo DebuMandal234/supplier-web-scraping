@@ -106,8 +106,23 @@ class Database:
                     self.execute(sql)
             for sql in _extra_ddl(dialect):
                 self.execute(sql)
+            self._add_new_columns()
             self._move_old_products_table()
             self.commit()
+
+    def _columns(self, tbl):
+        if self.dialect == "mysql":
+            return {r[0] for r in self.execute(f"SHOW COLUMNS FROM `{tbl}`").fetchall()}
+        return {r[1] for r in self.execute(f"PRAGMA table_info(`{tbl}`)").fetchall()}
+
+    def _add_new_columns(self):
+        """Columns added in a newer version (e.g. description_original) are added to existing tables."""
+        for name in config.SUPPLIERS:
+            have = self._columns(table(name))
+            for key, _ in COLS:
+                if key not in have:
+                    self.execute(f"ALTER TABLE `{table(name)}` ADD COLUMN `{key}` LONGTEXT")
+                    log.info("table %s: new column %s added", table(name), key)
 
     def _move_old_products_table(self):
         """r44 kept every supplier in one table `products`: move its rows into the supplier tables, drop it."""
@@ -117,8 +132,10 @@ class Database:
             if self.dialect == "mysql":
                 self.conn.rollback()
             return
-        cols = ", ".join("`%s`" % k for k, _ in COLS)
-        vals = ", ".join("COALESCE(`%s`, '')" % k for k, _ in COLS)
+        old_cols = self._columns("products")
+        keys = [k for k, _ in COLS if k in old_cols]
+        cols = ", ".join("`%s`" % k for k in keys)
+        vals = ", ".join("COALESCE(`%s`, '')" % k for k in keys)
         for name in config.SUPPLIERS:
             if rows:
                 self.execute(f"INSERT INTO `{table(name)}` ({cols}) SELECT {vals} FROM products WHERE supplier=%s "

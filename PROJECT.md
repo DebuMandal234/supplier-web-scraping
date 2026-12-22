@@ -178,6 +178,9 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-22** – Test endpoint for the AI rewrite (for Postman): `POST https://ggatebeds.io/ai/rewrite-test`,
+  protected by header `X-Test-Token` (= `AI_TEST_TOKEN` in `.env`), max 30 calls/hour, nothing saved.
+
 - **2026-12-21 (r55)** – Flair descriptions confused customers (written as the supplier's site). Claude API
   rewrite for NEW listings only, Flair only, other suppliers addable via `AI_REWRITE_SUPPLIERS`; model Sonnet 5.5;
   original kept in new column `description_original` (added to existing tables automatically);

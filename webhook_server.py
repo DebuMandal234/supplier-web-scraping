@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import sys
+import time
 from logging.handlers import RotatingFileHandler
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +37,7 @@ import config  # noqa: E402  (reads .env)
 HOST = os.getenv("WEBHOOK_HOST", "127.0.0.1")
 PORT = int(os.getenv("WEBHOOK_PORT", "8000"))
 MAX_BODY = 5 * 1024 * 1024      # refuse bodies larger than 5 MB
+_ai_calls = []                   # times of /ai/rewrite-test calls (rate limit)
 
 
 def verify_shopify(body, signature):
@@ -72,6 +74,46 @@ def save_webhook(headers, body, db=None):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "GGateWebhook/1.0"
+
+    def _json(self, code, obj):
+        data = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _ai_test(self, body):
+        """POST /ai/rewrite-test - try the Claude description rewrite (nothing is saved or listed).
+        Protected by the header X-Test-Token = AI_TEST_TOKEN from .env, max AI_TEST_PER_HOUR calls an hour."""
+        token = os.getenv("AI_TEST_TOKEN", "").strip()
+        if not token:
+            return self._json(403, {"ok": False, "error": "AI_TEST_TOKEN is not set in .env - test endpoint off"})
+        if not hmac.compare_digest(self.headers.get("X-Test-Token") or "", token):
+            return self._json(401, {"ok": False, "error": "wrong or missing X-Test-Token header"})
+        now = time.time()
+        _ai_calls[:] = [t for t in _ai_calls if now - t < 3600]
+        if len(_ai_calls) >= int(os.getenv("AI_TEST_PER_HOUR", "30") or 30):
+            return self._json(429, {"ok": False, "error": "too many test calls this hour"})
+        _ai_calls.append(now)
+        try:
+            data = json.loads(body or b"{}")
+        except ValueError:
+            return self._json(400, {"ok": False, "error": "body must be JSON: {\"title\": ..., \"description\": ...}"})
+        from core import rewrite
+        from core.models import Product
+        if not rewrite.enabled():
+            return self._json(500, {"ok": False, "error": "ANTHROPIC_API_KEY is not in .env"})
+        p = Product(supplier="flair", url="", title=str(data.get("title") or "Test product"),
+                    description=str(data.get("description") or ""))
+        rewrite._broken.clear()          # each test call tries the API again
+        t0 = time.time()
+        try:
+            new_html, text, meta = rewrite.rewrite(p)
+        except rewrite.RewriteError as e:
+            return self._json(502, {"ok": False, "model": config.AI_REWRITE_MODEL, "error": str(e)})
+        return self._json(200, {"ok": True, "model": config.AI_REWRITE_MODEL, "seconds": round(time.time() - t0, 1),
+                                "html": new_html, "meta": meta})
 
     def _reply(self, code, text):
         data = text.encode("utf-8")
@@ -113,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
             log.info("Shopify webhook %s %s", self.headers.get("X-Shopify-Topic"),
                      "saved" if is_new else "already saved (duplicate)")
             return self._reply(200, "OK")
+        if path == "/ai/rewrite-test" and self.command == "POST":
+            return self._ai_test(body)
         if path == "/":
             return self._reply(200, "G-Gate Beds webhook service is running")
         return self._reply(404, "Not found")

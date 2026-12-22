@@ -48,7 +48,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r59**.
+Every start prints `Supplier scraper version ...` – it should say **r60**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -280,6 +280,9 @@ everyone out). Served by the webhook service (`webhook_server.py` + `core/admin.
   stock, status, AI text yes/no; search + filters.
 * **Price & stock log**: the last 100 changes sent to Shopify (old → new).
 * **Orders**: saved orders with items and which supplier each item comes from; *Fetch new orders now*.
+* **Pricing**: VAT %, profit margin %, margin on total / supplier price, round to …9.99, delivery charges (big,
+  medium, small, weight steps), with a "Try it" calculator. Saved in the table `pricing_settings` and used
+  instead of the `.env` values: new listings at once, all listed products at the next daily price update.
 
 Tables: `supplier_settings`, `supplier_credentials`, `job_runs`, `activity_log` (newest 5000 rows kept). The
 scheduled `list all` / `sync all` skip suppliers switched OFF; "Stop" ends that supplier's run after the current

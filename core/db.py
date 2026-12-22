@@ -104,7 +104,10 @@ ORDER_TABLES.update({
         ("new_stock", "VARCHAR(20) NOT NULL DEFAULT ''"),
     ],
 })
-ORDER_INDEXES = {"orders": ("UNIQUE", "shopify_order_id"), "order_items": ("UNIQUE", "line_item_id"),
+ORDER_TABLES["pricing_settings"] = [
+    ("name", "VARCHAR(64) NOT NULL"), ("value", "TEXT"), ("updated_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+]
+ORDER_INDEXES = {"pricing_settings": ("UNIQUE", "name"), "orders": ("UNIQUE", "shopify_order_id"), "order_items": ("UNIQUE", "line_item_id"),
                  "webhook": ("UNIQUE", "webhook_id"), "supplier_settings": ("UNIQUE", "supplier"),
                  "supplier_credentials": ("UNIQUE", "supplier"), "job_runs": ("KEY", "started_at"),
                  "activity_log": ("KEY", "at")}

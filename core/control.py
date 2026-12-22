@@ -266,3 +266,44 @@ def credentials_info(supplier, db=None):
         return {"username": r[0], "source": "admin panel", "updated_at": r[2], "needs_login": True}
     user, pw = config.env_credentials(supplier)
     return {"username": user, "source": ".env" if user else "", "updated_at": "", "needs_login": True}
+
+
+# ---------------------------------------------------------------- pricing (admin panel "Pricing" tab)
+@_safe(default=None)
+def pricing_saved(db=None):
+    """{name: value} saved in the admin panel (values stored as JSON)."""
+    import json
+    d = _db(db)
+    if d is None:
+        return None
+    rows = d.execute("SELECT name, value FROM pricing_settings").fetchall()
+    d.commit()
+    out = {}
+    for name, value in rows:
+        try:
+            out[name] = json.loads(value)
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+@_safe(default=False)
+def save_pricing(values, db=None):
+    import json
+    d = _db(db)
+    for name, value in values.items():
+        v = json.dumps(value)
+        if d.execute("SELECT id FROM pricing_settings WHERE name=%s", (name,)).fetchone():
+            d.execute("UPDATE pricing_settings SET value=%s, updated_at=%s WHERE name=%s", (v, _now(), name))
+        else:
+            d.execute("INSERT INTO pricing_settings (name, value, updated_at) VALUES (%s, %s, %s)",
+                      (name, v, _now()))
+    d.commit()
+    return True
+
+
+@_safe(default="")
+def pricing_updated_at(db=None):
+    d = _db(db)
+    r = d.execute("SELECT MAX(updated_at) FROM pricing_settings").fetchone()
+    return (r[0] or "") if r else ""

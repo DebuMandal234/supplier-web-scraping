@@ -62,6 +62,16 @@
   .login .btn{width:100%;margin-top:14px;padding:9px}
   .pager{margin-top:10px}
   details summary{cursor:pointer}
+  .form{display:grid;gap:14px;max-width:760px}
+  .field{display:grid;grid-template-columns:1fr 160px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+  .field:first-of-type{border-top:0}
+  .field .hint{color:var(--muted);font-size:12px}
+  .field input,.field select{width:100%}
+  .unit{position:relative} .unit span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--muted)}
+  .unit input{padding-right:30px} .unit.pre span{left:10px;right:auto} .unit.pre input{padding-left:22px;padding-right:9px}
+  .steps td{padding:5px 8px} .steps input{width:100px}
+  .calc{background:#f0f4f9;border:1px solid #d9e2ee}
+  .big{font-size:22px;font-weight:650}
   @media (max-width:640px){main{padding:12px} th,td{padding:7px}}
 </style>
 </head>
@@ -102,7 +112,7 @@ function showLogin(msg){
 function shell(){
   $("#app").innerHTML = `<header><h1>G-Gate Beds · Supplier admin</h1><nav id="nav"></nav><div class="sp"></div>
     <button class="out" id="out">Log out</button></header><main id="main"></main>`;
-  const tabs = [["dashboard","Dashboard"],["suppliers","Suppliers"],["products","Products"],["activity","Price & stock log"],["orders","Orders"]];
+  const tabs = [["dashboard","Dashboard"],["suppliers","Suppliers"],["products","Products"],["activity","Price & stock log"],["orders","Orders"],["pricing","Pricing"]];
   $("#nav").innerHTML = tabs.map(([k,l])=>`<button data-t="${k}">${l}</button>`).join("");
   $("#nav").onclick = e => { const k=e.target.dataset.t; if(k){ tab=k; render(); } };
   $("#out").onclick = async () => { await api("logout", {}); showLogin(); };
@@ -112,7 +122,7 @@ function shell(){
 function render(){
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on", b.dataset.t===tab));
   clearInterval(timer);
-  const f = {dashboard, suppliers, products, activity, orders}[tab];
+  const f = {dashboard, suppliers, products, activity, orders, pricing}[tab];
   f(); if (tab==="dashboard") timer = setInterval(dashboard, 10000);
 }
 
@@ -258,6 +268,87 @@ async function orders(){
       <span>Page ${d.page} of ${d.pages}</span><button class="btn" id="on" ${d.page>=d.pages?"disabled":""}>Next ›</button></div>`;
   $("#fo").onclick = () => startJob("orders", "");
   $("#op").onclick = () => { state.ordersPage--; orders(); }; $("#on").onclick = () => { state.ordersPage++; orders(); };
+}
+
+let pricingData = null;
+async function pricing(){
+  let d; try { d = pricingData = await api("pricing"); } catch(e){ return; }
+  const c = d.current, df = d.defaults;
+  const num = (id, val, unit, pre) => `<div class="unit ${pre?"pre":""}"><input id="${id}" type="number" step="0.01" min="0" value="${esc(val)}">${unit?`<span>${unit}</span>`:""}</div>`;
+  const stepRows = (c.weight_steps||[]).map(([kg,fee]) => stepRow(kg,fee)).join("");
+  $("#main").innerHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <b>How the store price is worked out</b>
+      <div style="margin-top:6px;font-family:ui-monospace,Menlo,Consolas,monospace">Price = (Supplier price + VAT + Delivery) × (1 + Profit margin) → rounded up to …9.99</div>
+      <div class="muted" style="margin-top:6px">Changes apply to new listings straight away, and to all listed products at the next daily price + stock update.
+        ${d.updated_at?`Last changed ${esc(d.updated_at)}.`:"Using the original settings."}</div></div>
+    <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(260px,1fr);align-items:start">
+    <form class="card form" id="pf">
+      <div><h2 style="margin-top:0">Tax and margin</h2>
+        <div class="field"><div><b>VAT</b><div class="hint">Added to the supplier price (UK standard: 20%)</div></div>${num("vat_percent", c.vat_percent, "%")}</div>
+        <div class="field"><div><b>Profit margin</b><div class="hint">Lower it to be cheaper than competitors, raise it to earn more per sale</div></div>${num("margin_percent", c.margin_percent, "%")}</div>
+        <div class="field"><div><b>Margin is taken on</b><div class="hint">Total = supplier price + VAT + delivery (default)</div></div>
+          <select id="margin_on"><option value="total">Total cost</option><option value="supplier_price">Supplier price only</option></select></div>
+        <div class="field"><div><b>Round up to …9.99</b><div class="hint">e.g. £537.30 → £539.99</div></div>
+          <label class="tog"><input id="round_9_99" type="checkbox" ${c.round_9_99?"checked":""}><span></span></label></div></div>
+      <div><h2>Delivery charge</h2>
+        <div class="field"><div><b>Big items</b><div class="hint">Beds, sofas, wardrobes, mattresses, dining sets … (and anything heavier than the last weight step)</div></div>${num("delivery_max", c.delivery_max, "£", true)}</div>
+        <div class="field"><div><b>Medium items without a weight</b><div class="hint">Sideboards, chests, desks, TV units, bookcases …</div></div>${num("delivery_medium", c.delivery_medium, "£", true)}</div>
+        <div class="field"><div><b>Small items without a weight</b><div class="hint">Everything else</div></div>${num("delivery_min", c.delivery_min, "£", true)}</div>
+        <div style="padding-top:8px;border-top:1px solid var(--line)"><b>By weight</b> <span class="hint muted">(used when the supplier gives the weight; big items always use the big-item charge)</span>
+          <table class="steps" style="margin-top:8px;max-width:380px"><tr><th>Up to (kg)</th><th>Delivery (£)</th><th></th></tr><tbody id="steps">${stepRows}</tbody></table>
+          <button type="button" class="btn" id="addstep" style="margin-top:8px">+ Add weight step</button></div></div>
+      <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
+        <button class="btn pri">Save pricing</button><button type="button" class="btn" id="undo">Undo changes</button>
+        <button type="button" class="btn" id="dflt">Original settings</button></div>
+    </form>
+    <div class="card calc"><b>Try it</b><div class="hint muted">See the store price before saving</div>
+      <div style="display:grid;gap:8px;margin-top:10px">
+        <label>Supplier price (£, excl. VAT)<input id="cx" type="number" step="0.01" value="265" style="width:100%"></label>
+        <label>Product type<select id="ct" style="width:100%"><option value="big">Big item (bed, sofa …)</option><option value="medium">Medium item (sideboard …)</option>
+          <option value="small">Small item</option><option value="weight">Known weight</option></select></label>
+        <label id="cwl" style="display:none">Weight (kg)<input id="cw" type="number" step="0.1" value="20" style="width:100%"></label>
+        <div id="cres" style="margin-top:6px"></div></div></div></div>`;
+  $("#margin_on").value = c.margin_on && String(c.margin_on).startsWith("supplier") ? "supplier_price" : "total";
+  const form = $("#pf");
+  form.oninput = form.onchange = calc;
+  ["cx","ct","cw"].forEach(id => $("#"+id).oninput = $("#"+id).onchange = calc);
+  $("#addstep").onclick = () => { $("#steps").insertAdjacentHTML("beforeend", stepRow("", "")); bindSteps(); };
+  $("#undo").onclick = () => pricing();
+  $("#dflt").onclick = () => { fill(df); toast("Original settings filled in – press Save to use them"); };
+  form.onsubmit = async e => { e.preventDefault();
+    if(!confirm("Save the new pricing?\nAll listed products get the new prices at the next daily update.")) return;
+    try { const r = await api("pricing", read()); if(!r.ok) throw new Error(r.error); toast(r.message); pricing(); }
+    catch(err){ toast(err.message); } };
+  bindSteps(); calc();
+}
+function stepRow(kg, fee){ return `<tr><td><input type="number" step="0.1" min="0" class="skg" value="${esc(kg)}"></td>
+  <td><input type="number" step="0.01" min="0" class="sfee" value="${esc(fee)}"></td><td><button type="button" class="btn danger sdel">Remove</button></td></tr>`; }
+function bindSteps(){ document.querySelectorAll(".sdel").forEach(b => b.onclick = () => { b.closest("tr").remove(); calc(); }); }
+function fill(c){ ["vat_percent","margin_percent","delivery_min","delivery_medium","delivery_max"].forEach(k => $("#"+k).value = c[k]);
+  $("#margin_on").value = String(c.margin_on).startsWith("supplier") ? "supplier_price" : "total"; $("#round_9_99").checked = !!c.round_9_99;
+  $("#steps").innerHTML = (c.weight_steps||[]).map(([a,b]) => stepRow(a,b)).join(""); bindSteps(); calc(); }
+function read(){ const v = id => $("#"+id).value;
+  return {vat_percent:v("vat_percent"), margin_percent:v("margin_percent"), margin_on:v("margin_on"), round_9_99:$("#round_9_99").checked,
+    delivery_min:v("delivery_min"), delivery_medium:v("delivery_medium"), delivery_max:v("delivery_max"),
+    weight_steps:[...document.querySelectorAll("#steps tr")].map(tr => [tr.querySelector(".skg").value, tr.querySelector(".sfee").value]).filter(([a,b]) => a!==""&&b!=="")}; }
+function priceFor(c, x, type, w){
+  const n = v => parseFloat(v)||0; let d;
+  if (type==="big") d = n(c.delivery_max); else if (type==="medium") d = n(c.delivery_medium); else if (type==="small") d = n(c.delivery_min);
+  else { const st = c.weight_steps.map(([a,b])=>[n(a),n(b)]).sort((p,q)=>p[0]-q[0]); const hit = st.find(([kg]) => n(w)<=kg); d = hit ? hit[1] : n(c.delivery_max); }
+  const vat = x*(1+n(c.vat_percent)/100), m = n(c.margin_percent)/100;
+  let v = String(c.margin_on).startsWith("supplier") ? vat + d + x*m : (vat + d)*(1+m);
+  const raw = v; if (c.round_9_99) v = Math.max(Math.ceil(+((v-9.99)/10).toFixed(6)),0)*10+9.99;
+  return {d, vat, raw, v}; }
+function calc(){
+  if (!pricingData || !$("#cres")) return;
+  $("#cwl").style.display = $("#ct").value==="weight" ? "" : "none";
+  const x = parseFloat($("#cx").value)||0, type=$("#ct").value, w=$("#cw").value;
+  const now = priceFor(pricingData.current, x, type, w), nw = priceFor(read(), x, type, w);
+  const f = v => "£"+v.toFixed(2);
+  $("#cres").innerHTML = `<div class="muted">Supplier ${f(x)} + VAT → ${f(nw.vat)}, + delivery ${f(nw.d)}, + margin → ${f(nw.raw)}</div>
+    <div style="margin-top:8px">New store price</div><div class="big">${f(nw.v)}</div>
+    <div class="muted">Current settings: ${f(now.v)}${Math.abs(nw.v-now.v)>0.004?` (${nw.v>now.v?"+":"−"}${f(Math.abs(nw.v-now.v))})`:""}</div>`;
 }
 
 api("me").then(shell).catch(e => { if (e.message!=="login") showLogin(e.message); });

@@ -12,6 +12,7 @@ Pages (one HTML page, admin_panel.html) and the JSON API behind them:
   POST /admin/api/jobs/start  {"job": "list"|"sync"|"orders", "supplier"}
   POST /admin/api/jobs/stop   {"job": "list"|"sync", "supplier"}
   POST /admin/api/schedule    {"job": "list"|"sync"|"orders", "on": true/false}
+  GET/POST /admin/api/pricing  VAT %, profit margin %, delivery charges, weight steps
 """
 import hashlib
 import hmac
@@ -251,6 +252,55 @@ def api_orders(db, q):
             "store": _store_handle(), "names": NAMES}
 
 
+def api_pricing_get(db):
+    from core import control, pricing
+    pricing._cfg_cache.clear()
+    cur = pricing.settings()
+    return {"current": cur, "defaults": pricing.env_settings(), "updated_at": control.pricing_updated_at(db=db),
+            "big_keywords": pricing.BIG_KEYWORDS, "not_big": pricing.NOT_BIG, "medium_keywords": pricing.MEDIUM_KEYWORDS}
+
+
+def _num(v, lo, hi, what):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what}: enter a number")
+    if not lo <= f <= hi:
+        raise ValueError(f"{what}: must be between {lo:g} and {hi:g}")
+    return round(f, 2)
+
+
+def api_pricing_save(db, body):
+    from core import control, pricing
+    try:
+        vals = {
+            "vat_percent": _num(body.get("vat_percent"), 0, 50, "VAT %"),
+            "margin_percent": _num(body.get("margin_percent"), 0, 300, "Profit margin %"),
+            "margin_on": "supplier_price" if str(body.get("margin_on")).startswith("supplier") else "total",
+            "round_9_99": bool(body.get("round_9_99")),
+            "delivery_min": _num(body.get("delivery_min"), 0, 1000, "Small item delivery"),
+            "delivery_medium": _num(body.get("delivery_medium"), 0, 1000, "Medium item delivery"),
+            "delivery_max": _num(body.get("delivery_max"), 0, 1000, "Big item delivery"),
+        }
+        steps = []
+        for i, st in enumerate(body.get("weight_steps") or []):
+            kg = _num(st[0], 0.1, 1000, f"Weight step {i + 1} (kg)")
+            fee = _num(st[1], 0, 1000, f"Weight step {i + 1} (£)")
+            steps.append([kg, fee])
+        if len({kg for kg, _ in steps}) != len(steps):
+            raise ValueError("Weight steps: each 'up to kg' value only once")
+        vals["weight_steps"] = sorted(steps)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    old = pricing.settings()
+    if not control.save_pricing(vals, db=db):
+        return {"ok": False, "error": "could not save"}
+    pricing._cfg_cache.clear()
+    log.info("admin: pricing changed from %s to %s", {k: old.get(k) for k in vals}, vals)
+    return {"ok": True, "message": "Saved. New listings use it straight away; all listed products get the new "
+                                   "price at the next daily price + stock update."}
+
+
 # ------------------------------------------------------------------ API: change
 def api_settings(db, supplier, body):
     from core import control
@@ -364,6 +414,10 @@ def handle(h, path, body):
             out = api_activity(db, q)
         elif h.command == "GET" and ep == "orders":
             out = api_orders(db, q)
+        elif h.command == "GET" and ep == "pricing":
+            out = api_pricing_get(db)
+        elif h.command == "POST" and ep == "pricing":
+            out = api_pricing_save(db, data)
         elif h.command == "POST" and ep == "jobs/start":
             out = api_start(data)
         elif h.command == "POST" and ep == "jobs/stop":

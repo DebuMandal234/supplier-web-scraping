@@ -19,6 +19,7 @@ Delivery charge by size (DELIVERY_* settings in .env):
 import math
 import os
 import re
+import time
 
 
 def _f(name, default):
@@ -88,17 +89,48 @@ def is_big(p):
     return _has(t, BIG_KEYWORDS)
 
 
-def delivery_charge(p):
+# ---- the client can change these in the admin panel (Pricing tab): saved in the table pricing_settings and
+# used instead of the .env values. Read again at most every 60 seconds.
+EDITABLE = ("vat_percent", "margin_percent", "margin_on", "round_9_99", "delivery_min", "delivery_medium",
+            "delivery_max", "weight_steps")
+_cfg_cache = {}
+
+
+def env_settings():
+    return {"vat_percent": VAT_PERCENT, "margin_percent": MARGIN_PERCENT, "margin_on": MARGIN_ON,
+            "round_9_99": ROUND_TO_9_99, "delivery_min": DELIVERY_MIN, "delivery_medium": DELIVERY_MEDIUM,
+            "delivery_max": DELIVERY_MAX, "weight_steps": [[kg, fee] for kg, fee in WEIGHT_STEPS]}
+
+
+def settings():
+    hit = _cfg_cache.get("v")
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    cfg = env_settings()
+    try:
+        from core import control
+        saved = control.pricing_saved()
+        for k, v in (saved or {}).items():
+            if k in EDITABLE and v is not None:
+                cfg[k] = v
+    except Exception:
+        pass
+    _cfg_cache["v"] = (time.time(), cfg)
+    return cfg
+
+
+def delivery_charge(p, cfg=None):
     """Delivery charge for this product: 40 (small) ... 80 (big)."""
+    cfg = cfg or settings()
     if is_big(p):
-        return DELIVERY_MAX
+        return float(cfg["delivery_max"])
     w = to_float(getattr(p, "weight", ""))
     if w:
-        for kg, fee in WEIGHT_STEPS:
+        for kg, fee in sorted((float(a), float(b)) for a, b in cfg["weight_steps"]):
             if w <= kg:
                 return fee
-        return DELIVERY_MAX
-    return DELIVERY_MEDIUM if _has(_text(p), MEDIUM_KEYWORDS) else DELIVERY_MIN
+        return float(cfg["delivery_max"])
+    return float(cfg["delivery_medium"]) if _has(_text(p), MEDIUM_KEYWORDS) else float(cfg["delivery_min"])
 
 
 def round_up_9_99(v):
@@ -107,17 +139,19 @@ def round_up_9_99(v):
     return round(max(k, 0) * 10 + 9.99, 2)
 
 
-def selling_price(supplier_price, product):
+def selling_price(supplier_price, product, cfg=None):
     """Shopify price (string with 2 decimals) or None when the supplier price is unknown."""
     x = to_float(supplier_price)
     if x is None:
         return None
-    with_vat = x * (1 + VAT_PERCENT / 100)
-    delivery = delivery_charge(product)
-    if MARGIN_ON.startswith("supplier"):
-        v = with_vat + delivery + x * MARGIN_PERCENT / 100
+    cfg = cfg or settings()
+    vat, margin = float(cfg["vat_percent"]), float(cfg["margin_percent"])
+    with_vat = x * (1 + vat / 100)
+    delivery = delivery_charge(product, cfg)
+    if str(cfg["margin_on"]).startswith("supplier"):
+        v = with_vat + delivery + x * margin / 100
     else:
-        v = (with_vat + delivery) * (1 + MARGIN_PERCENT / 100)
-    if ROUND_TO_9_99:
+        v = (with_vat + delivery) * (1 + margin / 100)
+    if cfg["round_9_99"]:
         v = round_up_9_99(v)
     return f"{v:.2f}"

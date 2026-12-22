@@ -59,6 +59,8 @@ same time, never two of one kind).
 ## 4. Business rules
 
 **Price** = (X + 20% VAT + delivery charge) × 1.35, rounded **up** to …9.99 (X = supplier trade price).
+The client changes VAT %, margin % and delivery charges in the admin panel's **Pricing** tab (table
+`pricing_settings`, overrides `.env`); all listed products are repriced at the next daily update.
 - Delivery charge: big items (sofa, bed, wardrobe, mattress, dining set …) £80; otherwise by weight
   ≤15 kg £40, ≤25 kg £50, ≤35 kg £60, ≤50 kg £70, heavier £80; no weight: medium furniture £60, small £40.
 - Alternative `PRICE_MARGIN_ON=supplier_price` (margin on X only).
@@ -183,6 +185,10 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 ## 8. Change log
 
 Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-22 (r60)** – Admin panel **Pricing** tab: the client changes VAT, profit margin, delivery charges and
+  weight steps (to compete on price); "Try it" calculator; saved in table `pricing_settings`; applied to new
+  listings immediately and to all listed products at the next daily price + stock update.
 
 - **2026-12-22** – Admin panel Products page: new column "Our store" with the link
   https://admin.shopify.com/store/efurnituredirect/products/<Shopify ID> (store name: `SHOPIFY_ADMIN_STORE`).

@@ -117,7 +117,7 @@ def _extra_ddl(dialect):
         defs = ", ".join(f"`{c}` {t}" for c, t in cols)
         if dialect == "mysql":
             out.append(f"CREATE TABLE IF NOT EXISTS `{tbl}` (`id` INT AUTO_INCREMENT PRIMARY KEY, {defs}, "
-                       f"{kind} KEY uk_{col} (`{col}`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 "
+                       f"{'UNIQUE KEY uk_' if kind == 'UNIQUE' else 'KEY idx_'}{col} (`{col}`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 "
                        f"COLLATE=utf8mb4_unicode_ci")
         elif kind == "UNIQUE":
             out.append(f"CREATE TABLE IF NOT EXISTS `{tbl}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, {defs}, "

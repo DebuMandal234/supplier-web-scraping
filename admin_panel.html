@@ -216,11 +216,13 @@ async function products(){
         <option value="linked">Linked to existing</option><option value="waiting">Waiting to be listed</option><option value="error">Errors</option></select>
       <input id="pq" placeholder="Search title, SKU or Shopify ID" value="${esc(st.q)}" style="flex:1;min-width:180px">
       <span class="muted">${d.total} products</span></div>
-    <div class="wrap"><table><tr><th>Product</th><th>SKU</th><th>Shopify ID</th><th>Supplier price</th><th>Our price</th><th>Stock</th><th>Status</th><th>Last update</th></tr>
+    <div class="wrap"><table><tr><th>Product (supplier link)</th><th>SKU</th><th>Shopify ID</th><th>Our store</th><th>Supplier price</th><th>Our price</th><th>Stock</th><th>Status</th><th>Last update</th></tr>
     ${d.rows.map(r=>`<tr><td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${Number(r.ai)?' <span class="chip">AI text</span>':""}</td>
-      <td>${esc(r.sku)}</td><td>${shopifyLink(d.store, r.shopify_id)}</td><td>£${esc(r.price)}</td><td>£${esc(r.shopify_price)}</td>
+      <td>${esc(r.sku)}</td><td>${esc(r.shopify_id||"–")}</td>
+      <td>${r.shopify_id&&d.store?`<a href="https://admin.shopify.com/store/${esc(d.store)}/products/${esc(r.shopify_id)}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:'<span class="muted">not listed</span>'}</td>
+      <td>£${esc(r.price)}</td><td>£${esc(r.shopify_price)}</td>
       <td>${esc(r.availability)}</td><td>${statusChip(r.shopify_status)}</td><td class="muted">${esc(r.synced_at||r.scraped_at)}</td></tr>`).join("")
-      || `<tr><td colspan="8" class="muted">No products.</td></tr>`}</table></div>
+      || `<tr><td colspan="9" class="muted">No products.</td></tr>`}</table></div>
     <div class="row pager"><button class="btn" id="pp" ${d.page<=1?"disabled":""}>‹ Previous</button>
       <span>Page ${d.page} of ${d.pages}</span><button class="btn" id="pn" ${d.page>=d.pages?"disabled":""}>Next ›</button></div>`;
   $("#pf").value = st.status;

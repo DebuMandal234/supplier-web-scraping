@@ -184,6 +184,9 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-22** – Admin panel Products page: new column "Our store" with the link
+  https://admin.shopify.com/store/efurnituredirect/products/<Shopify ID> (store name: `SHOPIFY_ADMIN_STORE`).
+
 - **2026-12-22** – Admin panel supplier login form: username and password fields start empty; both must be
   filled to save.
 

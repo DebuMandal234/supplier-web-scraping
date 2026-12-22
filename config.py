@@ -131,4 +131,5 @@ AI_REWRITE_EXTRA = os.getenv("AI_REWRITE_EXTRA", "").strip()    # extra instruct
 # ---- admin panel (https://ggatebeds.io/admin) - one login, set here
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
-SHOPIFY_ADMIN_STORE = os.getenv("SHOPIFY_ADMIN_STORE", "").strip()   # e.g. efurnituredirect (for product links)
+# store name in Shopify admin links: https://admin.shopify.com/store/<this>/products/<product id>
+SHOPIFY_ADMIN_STORE = os.getenv("SHOPIFY_ADMIN_STORE", "efurnituredirect").strip()

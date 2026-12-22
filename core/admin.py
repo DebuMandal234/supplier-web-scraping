@@ -116,7 +116,8 @@ def _db():
 
 
 def _store_handle():
-    return (config.SHOPIFY_ADMIN_STORE or config.SHOPIFY_STORE.replace(".myshopify.com", "")).strip()
+    store = config.SHOPIFY_ADMIN_STORE or config.SHOPIFY_STORE
+    return store.replace("https://", "").replace(".myshopify.com", "").strip("/ ")
 
 
 def _alive(pid):

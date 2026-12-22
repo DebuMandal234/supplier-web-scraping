@@ -48,7 +48,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r55**.
+Every start prints `Supplier scraper version ...` – it should say **r57**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -266,6 +266,25 @@ tail -f data/logs/webhook.log             # every request, with its body
 systemctl restart supplier-webhook        # after 'bash update_vps.sh' changed webhook_server.py
 ```
 
+## Admin panel for the client – https://ggatebeds.io/admin
+
+One login, set in `.env`: `ADMIN_USERNAME` / `ADMIN_PASSWORD` (panel off while empty; changing the password logs
+everyone out). Served by the webhook service (`webhook_server.py` + `core/admin.py` + `admin_panel.html`).
+* **Dashboard**: what is running now (supplier, products checked, current product, Stop button), totals per
+  supplier, last weekly listing / price update per supplier, the schedule.
+* **Suppliers**: per supplier switches *Weekly new products*, *Daily price + stock*, *AI description*; buttons
+  *Find new products now*, *Update prices now*, *Stop*; the supplier login (saved encrypted in the database,
+  used instead of `.env`).
+* **Products**: every product per supplier with SKU, supplier link, Shopify ID (link to Shopify admin), prices,
+  stock, status, AI text yes/no; search + filters.
+* **Price & stock log**: the last 100 changes sent to Shopify (old → new).
+* **Orders**: saved orders with items and which supplier each item comes from; *Fetch new orders now*.
+
+Tables: `supplier_settings`, `supplier_credentials`, `job_runs`, `activity_log` (newest 5000 rows kept). The
+scheduled `list all` / `sync all` skip suppliers switched OFF; "Stop" ends that supplier's run after the current
+product. Security: signed HttpOnly/Secure cookie (12 h), 5 wrong logins = 15 min lock, changes only by the panel
+itself, passwords never logged or shown. Keys in `data/admin.key` and `data/session.key` (keep `data/`).
+
 ## AI description rewrite (Claude API)
 
 New listings of the suppliers in `AI_REWRITE_SUPPLIERS` (default `flair`) get their description rewritten by
@@ -275,7 +294,8 @@ product page: supplier / trade / wholesale wording removed, every product fact k
 * Rewritten once per product; the original is kept in the column `description_original`. Products already
   listed are not changed. Daily syncs never call the API.
 * API not reachable: the product waits and is tried again on the next run.
-* Add another supplier: `AI_REWRITE_SUPPLIERS=flair,beehive` (or `all`).
+* On/off per supplier: the *AI description* switch in the admin panel (`AI_REWRITE_SUPPLIERS` is only the
+  first default).
 * Test without changing anything: `main.py rewrite-preview flair [--sku SKU]` prints before / after.
 * Cost: about 1p per product with Sonnet 5.5.
 * Test from Postman: `POST https://ggatebeds.io/ai/rewrite-test` with header `x-api-key: <the ANTHROPIC_API_KEY

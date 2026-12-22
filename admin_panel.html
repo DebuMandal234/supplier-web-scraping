@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>G-Gate Beds – Supplier admin</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#17202a;--muted:#6b7480;--line:#e3e6ea;--brand:#1f3a5f;--ok:#1f8a4c;
+        --warn:#b7791f;--bad:#c0392b;--chip:#eef1f5;--radius:10px}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:var(--bg);color:var(--ink)}
+  header{background:var(--brand);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.2px}
+  nav{display:flex;gap:4px;flex-wrap:wrap}
+  nav button{background:transparent;border:0;color:#cfd9e6;padding:7px 12px;border-radius:6px;cursor:pointer;font:inherit}
+  nav button.on{background:rgba(255,255,255,.16);color:#fff}
+  header .sp{flex:1}
+  header .out{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:6px;
+              padding:6px 10px;cursor:pointer;font:inherit}
+  main{max-width:1200px;margin:0 auto;padding:20px}
+  h2{font-size:15px;margin:22px 0 10px;color:#2b3542}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .kpi .n{font-size:24px;font-weight:650}
+  .kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+        overflow:hidden}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#fafbfc;font-weight:600;color:#3b4552;font-size:12px;text-transform:uppercase;letter-spacing:.3px}
+  tr:last-child td{border-bottom:0}
+  .wrap{overflow-x:auto}
+  .muted{color:var(--muted)}
+  .chip{display:inline-block;background:var(--chip);border-radius:20px;padding:1px 9px;font-size:12px;white-space:nowrap}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+  .chip.ok{background:#e6f4ec} .chip.bad{background:#fbe9e7} .chip.warn{background:#fdf3e1}
+  a{color:#1d5fa8;text-decoration:none} a:hover{text-decoration:underline}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 11px;cursor:pointer;font:inherit}
+  .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.danger{color:var(--bad);border-color:#efc4bf}
+  .btn:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input,select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff}
+  .sup{display:grid;gap:10px}
+  .sup .head{display:flex;justify-content:space-between;align-items:center}
+  .sup h3{margin:0;font-size:16px}
+  .switch{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+  .tog{position:relative;width:42px;height:24px;flex:none}
+  .tog input{opacity:0;width:0;height:0}
+  .tog span{position:absolute;inset:0;background:#cfd5dc;border-radius:24px;cursor:pointer;transition:.2s}
+  .tog span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+  .tog input:checked+span{background:var(--ok)}
+  .tog input:checked+span:before{transform:translateX(18px)}
+  .bar{height:6px;background:var(--chip);border-radius:6px;overflow:hidden;margin-top:6px}
+  .bar i{display:block;height:100%;background:var(--brand);width:0}
+  .run{border-left:4px solid var(--ok)}
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#17202a;color:#fff;padding:9px 16px;
+         border-radius:8px;display:none;z-index:9;max-width:90vw}
+  .login{max-width:340px;margin:12vh auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:26px}
+  .login h1{font-size:18px;margin:0 0 4px} .login input{width:100%;margin-top:10px}
+  .login .btn{width:100%;margin-top:14px;padding:9px}
+  .pager{margin-top:10px}
+  details summary{cursor:pointer}
+  @media (max-width:640px){main{padding:12px} th,td{padding:7px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const NAMES = {beehive:"Beehive", birlea:"Birlea", julian_bowen:"Julian Bowen", flair:"Flair", gfw:"GFW"};
+const JOB = {list:"Weekly new products", sync:"Daily price + stock", orders:"Orders"};
+let tab = "dashboard", timer = null, state = {products:{supplier:"flair", q:"", status:"", page:1}, ordersPage:1};
+
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.style.display="block"; clearTimeout(t._h);
+  t._h=setTimeout(()=>t.style.display="none",3500); }
+
+async function api(path, body){
+  const opt = body===undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json",
+              "X-Requested-With":"admin-panel"}, body:JSON.stringify(body)};
+  const r = await fetch("/admin/api/"+path, Object.assign({credentials:"same-origin"}, opt));
+  const j = await r.json().catch(()=>({error:"bad answer from server"}));
+  if (r.status===401 && path!=="login"){ showLogin(); throw new Error("login"); }
+  if (!r.ok) throw new Error(j.error || ("HTTP "+r.status));
+  return j;
+}
+
+function showLogin(msg){
+  clearInterval(timer);
+  $("#app").innerHTML = `<form class="login" id="lf"><h1>G-Gate Beds</h1><div class="muted">Supplier admin</div>
+    <input id="u" placeholder="Username" autocomplete="username" required>
+    <input id="p" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button class="btn pri">Log in</button><div id="le" class="bad" style="margin-top:10px">${esc(msg||"")}</div></form>`;
+  $("#lf").onsubmit = async e => { e.preventDefault();
+    try { await api("login", {username:$("#u").value, password:$("#p").value}); shell(); }
+    catch(err){ $("#le").textContent = err.message; } };
+}
+
+function shell(){
+  $("#app").innerHTML = `<header><h1>G-Gate Beds · Supplier admin</h1><nav id="nav"></nav><div class="sp"></div>
+    <button class="out" id="out">Log out</button></header><main id="main"></main>`;
+  const tabs = [["dashboard","Dashboard"],["suppliers","Suppliers"],["products","Products"],["activity","Price & stock log"],["orders","Orders"]];
+  $("#nav").innerHTML = tabs.map(([k,l])=>`<button data-t="${k}">${l}</button>`).join("");
+  $("#nav").onclick = e => { const k=e.target.dataset.t; if(k){ tab=k; render(); } };
+  $("#out").onclick = async () => { await api("logout", {}); showLogin(); };
+  render();
+}
+
+function render(){
+  document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on", b.dataset.t===tab));
+  clearInterval(timer);
+  const f = {dashboard, suppliers, products, activity, orders}[tab];
+  f(); if (tab==="dashboard") timer = setInterval(dashboard, 10000);
+}
+
+function shopifyLink(store, id){ return id && store ? `<a href="https://admin.shopify.com/store/${esc(store)}/products/${esc(id)}" target="_blank" rel="noopener">${esc(id)}</a>` : esc(id||"–"); }
+function statusChip(s){ s=s||""; let c=""; if(/ERROR|failed/i.test(s)) c="bad"; else if(/^listed|synced/i.test(s)) c="ok";
+  else if(/waiting|missing/i.test(s)) c="warn"; return `<span class="chip ${c}" title="${esc(s)}">${esc(s.split(/ \d{4}-/)[0].slice(0,40)||"not listed yet")}</span>`; }
+
+async function dashboard(){
+  let d; try { d = await api("dashboard"); } catch(e){ if(e.message!=="login") $("#main").innerHTML=`<p class="bad">${esc(e.message)}</p>`; return; }
+  const c = Object.values(d.counts).reduce((a,x)=>({total:a.total+x.total, in_shopify:a.in_shopify+x.in_shopify, waiting:a.waiting+x.waiting}), {total:0,in_shopify:0,waiting:0});
+  const running = d.running.length ? d.running.map(r => `<div class="card run"><b>${esc(JOB[r.job]||r.job)} · ${esc(NAMES[r.supplier]||r.supplier)}</b>
+      <div class="muted">since ${esc(r.started_at)} · ${r.checked} checked${r.job==="list"?` · ${r.listed} listed`:` · ${r.changed} changed`}${r.errors?` · <span class="bad">${r.errors} errors</span>`:""}</div>
+      <div style="margin-top:6px">Now: ${esc(r.current_item||"starting…")}</div>
+      <div class="row" style="margin-top:8px"><button class="btn danger" data-stop="${esc(r.job)}:${esc(r.supplier)}">Stop</button></div></div>`).join("")
+    : `<div class="card muted">Nothing is running right now.</div>`;
+  const sched = d.schedule.length ? d.schedule.map(s=>`<tr><td>${esc(s.job)}</td><td>${esc(cronText(s.cron))}</td><td>${s.on?'<span class="chip ok">ON</span>':'<span class="chip bad">OFF</span>'}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="muted">No schedule installed.</td></tr>`;
+  const rows = Object.keys(d.counts).map(s => { const x=d.counts[s], l=d.last["list:"+s], y=d.last["sync:"+s];
+    return `<tr><td><b>${esc(NAMES[s]||s)}</b></td><td>${x.total}</td><td>${x.in_shopify}</td><td>${x.waiting}</td><td>${x.errors?`<span class="bad">${x.errors}</span>`:0}</td>
+      <td>${l?`${esc(l.finished_at||l.started_at)}<br><span class="muted">${esc(l.status)} · ${esc(l.summary||"")}</span>`:"–"}</td>
+      <td>${y?`${esc(y.finished_at||y.started_at)}<br><span class="muted">${esc(y.status)} · ${esc(y.summary||"")}</span>`:"–"}</td></tr>`; }).join("");
+  $("#main").innerHTML = `
+    <div class="grid">
+      <div class="card kpi"><div class="l">Products saved</div><div class="n">${c.total}</div></div>
+      <div class="card kpi"><div class="l">In Shopify</div><div class="n">${c.in_shopify}</div></div>
+      <div class="card kpi"><div class="l">Waiting to be listed</div><div class="n">${c.waiting}</div></div>
+      <div class="card kpi"><div class="l">Orders (last 7 days)</div><div class="n">${d.orders_week}</div></div>
+      <div class="card kpi"><div class="l">Price/stock changes today</div><div class="n">${d.activity_today}</div></div>
+    </div>
+    <h2>Running now</h2><div class="grid">${running}</div>
+    <h2>Suppliers</h2><div class="wrap"><table><tr><th>Supplier</th><th>Saved</th><th>In Shopify</th><th>Waiting</th><th>Errors</th><th>Last weekly listing</th><th>Last price + stock update</th></tr>${rows}</table></div>
+    <h2>Schedule</h2><div class="wrap"><table><tr><th>Job</th><th>When (UK time)</th><th>State</th></tr>${sched}</table></div>
+    <p class="muted">Updated ${esc(d.now)} · refreshes every 10 seconds</p>`;
+  document.querySelectorAll("[data-stop]").forEach(b => b.onclick = () => stopJob(...b.dataset.stop.split(":")));
+}
+
+function cronText(c){ const p=c.split(" "); if(c.startsWith("*/10")) return "every 10 minutes";
+  const t=`${p[1].padStart(2,"0")}:${p[0].padStart(2,"0")}`; if(p[4]==="1") return `every Monday at ${t}`;
+  if(p[4]==="*") return `every day at ${t}`; return c; }
+
+async function stopJob(job, s){
+  if (!confirm(`Stop "${JOB[job]}" for ${NAMES[s]||s} now?\nIt stops after the product it is working on.`)) return;
+  try { const r = await api("jobs/stop", {job, supplier:s}); toast(r.message||"Stopping…"); } catch(e){ toast(e.message); }
+}
+async function startJob(job, s){
+  if (!confirm(`Start "${JOB[job]}"${s?" for "+(NAMES[s]||s):""} now?`)) return;
+  try { const r = await api("jobs/start", {job, supplier:s}); toast(r.message||"Started"); } catch(e){ toast(e.message); }
+}
+
+async function suppliers(){
+  let d; try { d = await api("suppliers"); } catch(e){ return; }
+  const tg = (s,k,v) => `<label class="tog"><input type="checkbox" data-s="${s}" data-k="${k}" ${v?"checked":""}><span></span></label>`;
+  $("#main").innerHTML = `${d.ai_key?"":`<div class="card warn" style="margin-bottom:12px">AI descriptions need the Claude API key on the server – ask your developer.</div>`}
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${d.suppliers.map(s=>`
+    <div class="card sup"><div class="head"><h3>${esc(s.name)}</h3></div>
+      <div class="switch"><div><b>Weekly new products</b><div class="muted">Every Monday: finds and lists new products</div></div>${tg(s.supplier,"list_enabled",s.list_enabled)}</div>
+      <div class="switch"><div><b>Daily price + stock</b><div class="muted">Every day: updates prices and stock</div></div>${tg(s.supplier,"sync_enabled",s.sync_enabled)}</div>
+      <div class="switch"><div><b>AI description</b><div class="muted">New listings get a description written for G-Gate Beds</div></div>${tg(s.supplier,"ai_rewrite",s.ai_rewrite)}</div>
+      <div class="row" style="border-top:1px solid var(--line);padding-top:10px">
+        <button class="btn" data-start="list:${s.supplier}">Find new products now</button>
+        <button class="btn" data-start="sync:${s.supplier}">Update prices now</button>
+        <button class="btn danger" data-stopall="${s.supplier}">Stop</button></div>
+      ${s.needs_login?`<details style="border-top:1px solid var(--line);padding-top:8px"><summary><b>Supplier login</b>
+          <span class="muted">${s.login&&s.login.username?esc(s.login.username):"not set"}</span></summary>
+        <form class="cred" data-s="${s.supplier}" style="display:grid;gap:8px;margin-top:8px">
+          <input name="username" placeholder="Username / email" value="${esc(s.login?s.login.username:"")}" autocomplete="off" required>
+          <input name="password" type="password" placeholder="New password (empty = keep the current one)" autocomplete="new-password">
+          <button class="btn pri">Save login</button>
+          <div class="muted">Saved encrypted on the server and used from the next run.</div></form></details>`
+        :`<div class="muted" style="border-top:1px solid var(--line);padding-top:8px">No login needed (public catalogue).</div>`}
+    </div>`).join("")}</div>`;
+  document.querySelectorAll(".tog input").forEach(i => i.onchange = async () => {
+    try { await api(`suppliers/${i.dataset.s}/settings`, {[i.dataset.k]: i.checked}); toast("Saved"); }
+    catch(e){ i.checked=!i.checked; toast(e.message); } });
+  document.querySelectorAll("[data-start]").forEach(b => b.onclick = () => startJob(...b.dataset.start.split(":")));
+  document.querySelectorAll("[data-stopall]").forEach(b => b.onclick = async () => {
+    const s=b.dataset.stopall; if(!confirm(`Stop everything running for ${NAMES[s]||s}?`)) return;
+    try { await api("jobs/stop",{job:"list",supplier:s}); await api("jobs/stop",{job:"sync",supplier:s}); toast("Stopping after the current product"); } catch(e){ toast(e.message); } });
+  document.querySelectorAll("form.cred").forEach(f => f.onsubmit = async e => { e.preventDefault();
+    try { const r = await api(`suppliers/${f.dataset.s}/credentials`, {username:f.username.value, password:f.password.value});
+      if(!r.ok) throw new Error(r.error||"not saved"); f.password.value=""; toast("Login saved"); } catch(err){ toast(err.message); } });
+}
+
+async function products(){
+  const st = state.products;
+  const qs = new URLSearchParams({supplier:st.supplier, q:st.q, status:st.status, page:st.page});
+  let d; try { d = await api("products?"+qs); } catch(e){ return; }
+  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px">
+      <select id="ps">${Object.keys(NAMES).map(k=>`<option value="${k}" ${k===st.supplier?"selected":""}>${NAMES[k]}</option>`).join("")}</select>
+      <select id="pf"><option value="">All</option><option value="in_shopify">In Shopify</option><option value="listed">Listed by the program</option>
+        <option value="linked">Linked to existing</option><option value="waiting">Waiting to be listed</option><option value="error">Errors</option></select>
+      <input id="pq" placeholder="Search title, SKU or Shopify ID" value="${esc(st.q)}" style="flex:1;min-width:180px">
+      <span class="muted">${d.total} products</span></div>
+    <div class="wrap"><table><tr><th>Product</th><th>SKU</th><th>Shopify ID</th><th>Supplier price</th><th>Our price</th><th>Stock</th><th>Status</th><th>Last update</th></tr>
+    ${d.rows.map(r=>`<tr><td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${Number(r.ai)?' <span class="chip">AI text</span>':""}</td>
+      <td>${esc(r.sku)}</td><td>${shopifyLink(d.store, r.shopify_id)}</td><td>£${esc(r.price)}</td><td>£${esc(r.shopify_price)}</td>
+      <td>${esc(r.availability)}</td><td>${statusChip(r.shopify_status)}</td><td class="muted">${esc(r.synced_at||r.scraped_at)}</td></tr>`).join("")
+      || `<tr><td colspan="8" class="muted">No products.</td></tr>`}</table></div>
+    <div class="row pager"><button class="btn" id="pp" ${d.page<=1?"disabled":""}>‹ Previous</button>
+      <span>Page ${d.page} of ${d.pages}</span><button class="btn" id="pn" ${d.page>=d.pages?"disabled":""}>Next ›</button></div>`;
+  $("#pf").value = st.status;
+  $("#ps").onchange = e => { st.supplier=e.target.value; st.page=1; products(); };
+  $("#pf").onchange = e => { st.status=e.target.value; st.page=1; products(); };
+  let h; $("#pq").oninput = e => { clearTimeout(h); h=setTimeout(()=>{ st.q=e.target.value; st.page=1; products(); }, 400); };
+  $("#pp").onclick = () => { st.page--; products(); }; $("#pn").onclick = () => { st.page++; products(); };
+}
+
+async function activity(){
+  let d; try { d = await api("activity?limit=100"); } catch(e){ return; }
+  const arrow = (a,b) => (a===""&&b==="") ? '<span class="muted">–</span>' : `${esc(a)} → <b>${esc(b)}</b>`;
+  $("#main").innerHTML = `<p class="muted">The last 100 price and stock changes sent to Shopify.</p>
+    <div class="wrap"><table><tr><th>Time</th><th>Supplier</th><th>Product</th><th>Shopify ID</th><th>Price</th><th>Stock</th></tr>
+    ${d.rows.map(r=>`<tr><td class="muted">${esc(r.at)}</td><td>${esc(NAMES[r.supplier]||r.supplier)}</td><td>${esc(r.title)}<div class="muted">${esc(r.sku)}</div></td>
+      <td>${shopifyLink(d.store, r.shopify_id)}</td><td>${r.new_price!==""?arrow("£"+r.old_price,"£"+r.new_price):arrow("","")}</td><td>${arrow(r.old_stock,r.new_stock)}</td></tr>`).join("")
+      || `<tr><td colspan="6" class="muted">No changes yet.</td></tr>`}</table></div>`;
+}
+
+async function orders(){
+  let d; try { d = await api("orders?page="+state.ordersPage); } catch(e){ return; }
+  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><span class="muted">${d.total} orders saved (fetched from Shopify every 10 minutes)</span>
+      <span class="sp" style="flex:1"></span><button class="btn" id="fo">Fetch new orders now</button></div>
+    <div class="wrap"><table><tr><th>Order</th><th>Date</th><th>Customer</th><th>Total</th><th>Payment</th><th>Fulfilment</th><th>Items (supplier)</th></tr>
+    ${d.rows.map(o=>`<tr><td><b>${esc(o.order_number)}</b></td><td class="muted">${esc((o.created_at||"").replace("T"," ").slice(0,16))}</td>
+      <td>${esc(o.customer_name||"–")}</td><td>${esc(o.total)} ${esc(o.currency)}</td>
+      <td><span class="chip ${/PAID/.test(o.financial_status)&&!/REFUND/.test(o.financial_status)?"ok":/REFUND/.test(o.financial_status)?"bad":"warn"}">${esc(o.financial_status)}</span></td>
+      <td><span class="chip">${esc(o.fulfillment_status)}</span>${o.cancelled_at?' <span class="chip bad">cancelled</span>':""}</td>
+      <td>${o.items.map(i=>`<div>${esc(i.quantity)} × ${esc(i.title)}${i.variant_title?` <span class="muted">(${esc(i.variant_title)})</span>`:""}
+        · ${i.supplier?`<a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(NAMES[i.supplier]||i.supplier)}</a>`:'<span class="muted">not from these suppliers</span>'}</div>`).join("")}</td></tr>`).join("")
+      || `<tr><td colspan="7" class="muted">No orders yet.</td></tr>`}</table></div>
+    <div class="row pager"><button class="btn" id="op" ${d.page<=1?"disabled":""}>‹ Previous</button>
+      <span>Page ${d.page} of ${d.pages}</span><button class="btn" id="on" ${d.page>=d.pages?"disabled":""}>Next ›</button></div>`;
+  $("#fo").onclick = () => startJob("orders", "");
+  $("#op").onclick = () => { state.ordersPage--; orders(); }; $("#on").onclick = () => { state.ordersPage++; orders(); };
+}
+
+api("me").then(shell).catch(e => { if (e.message!=="login") showLogin(e.message); });
+</script>
+</body>
+</html>

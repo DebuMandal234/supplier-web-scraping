@@ -17,7 +17,7 @@ import re
 from datetime import datetime
 
 import config
-from core import excel
+from core import control, excel
 from core.excel import ORIGINAL_DESC_LABEL, SHOPIFY_ID_LABEL, STATUS_LABEL, SYNC_LABEL, URL_LABEL, product_from_row
 from core.pricing import selling_price
 from core.titles import proper_case
@@ -141,8 +141,10 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
              config.SHOPIFY_PRODUCT_STATUS, config.SHOPIFY_BATCH_SIZE)
     upload_waiting(name, sheet, shop)
 
+    run = control.Run("list", name)
     driver = make_driver(config.HEADLESS, block_images=getattr(scraper_cls, "block_images", False))
     scraper, pending, new, linked = None, [], 0, 0
+    stopped = failed = False
     try:
         scraper = scraper_cls(driver)
         scraper.login()
@@ -151,6 +153,11 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
         sheet.start()
         for p in scraper.crawl(limit=None, known_urls=sheet.known_urls):
             p.title = proper_case(p.title)
+            run.add(p.title, checked=1)
+            if run.stop_requested():
+                log.warning("[%s] stopped from the admin panel", name)
+                stopped = True
+                break
             why = sheet.is_known(p)
             if why:
                 log.info("[%s]   already in Excel (%s) - skipped: %s", name, why, p.title)
@@ -175,7 +182,8 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
                 log.warning("[%s]   '%s' is a single-colour copy of '%s' - marked DUPLICATE in Excel; delete "
                             "its Shopify draft if it was listed", name, dup, p.title)
             if len(pending) >= config.SHOPIFY_BATCH_SIZE:
-                upload_rows(name, sheet, shop, pending)
+                ok, bad = upload_rows(name, sheet, shop, pending)
+                run.add(listed=ok, errors=bad)
                 pending = []
             if limit and new >= limit:
                 log.info("[%s] %d new products found (%d already in Shopify were linked) - stopping", name,
@@ -183,10 +191,13 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
                 break
     except KeyboardInterrupt:
         log.warning("[%s] stopped by you", name)
+        stopped = True
     except ShopifyError as e:
         log.error("[%s] Shopify problem - stopping this supplier: %s", name, e)
+        failed = True
     except Exception as e:
         log.error("[%s] failed: %s", name, e)
+        failed = True
     finally:
         try:
             driver.quit()
@@ -195,13 +206,16 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
         if pending:
             log.info("[%s] uploading the last %d new products to Shopify", name, len(pending))
             try:
-                upload_rows(name, sheet, shop, pending)
+                ok, bad = upload_rows(name, sheet, shop, pending)
+                run.add(listed=ok, errors=bad)
             except (ShopifyError, KeyboardInterrupt) as e:
                 log.error("[%s] last batch not uploaded (%s) - it is uploaded on the next run", name, e)
         sheet.close()
         listed = sum(1 for _, d in sheet.rows() if str(d.get(SHOPIFY_ID_LABEL) or "").strip())
         log.info("[%s] STEP 1 DONE: %d new products this run; %d of %d products in the tab are in Shopify",
                  name, new, listed, sheet.count)
+        run.finish("stopped" if stopped else "failed" if failed else "finished",
+                   f"{new} new products, {linked} linked; {listed} of {sheet.count} in Shopify")
         if new and config.SHOPIFY_PHOTO_CHECK_SECONDS > 0:
             # Shopify downloads the photos in the background; some downloads fail ("Media processing failed").
             # Wait a little, then re-add failed photos of the products listed today.
@@ -349,6 +363,25 @@ def sync_product(name, shop, pid, p):
             stock.append((item["id"], qty, cur))
     shop.update_variants(gid, updates)
     shop.set_quantities(stock, note=f"{name}/{datetime.now():%Y-%m-%d}")
+    # activity log for the admin panel: one line per changed variant
+    by_var = {sv["id"]: sv for sv in sp["variants"]["nodes"]}
+    by_item = {sv["inventoryItem"]["id"]: sv for sv in sp["variants"]["nodes"]}
+    lines = {}
+    for u in updates:
+        if "price" in u:
+            sv = by_var.get(u["id"]) or {}
+            lines.setdefault(sv.get("id"), {"sv": sv})["price"] = (sv.get("price"), u["price"])
+    for item_id, qty, cur in stock:
+        sv = by_item.get(item_id) or {}
+        lines.setdefault(sv.get("id"), {"sv": sv})["stock"] = (cur, qty)
+    for ln in lines.values():
+        sv = ln["sv"]
+        op, np_ = ln.get("price", ("", ""))
+        os_, ns = ln.get("stock", ("", ""))
+        opts = " / ".join(o.get("value") for o in sv.get("selectedOptions") or []
+                          if o.get("value") and o.get("value") != "Default Title")
+        control.activity(name, p.title + (f" ({opts})" if opts else ""),
+                         sv.get("sku"), str(pid).rsplit("/", 1)[-1], op, np_, os_, ns)
     return n_price, len(stock)
 
 
@@ -385,14 +418,21 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
         return None, sheet
     log.info("[%s] STEP 2: checking price + stock of %d listed products (direct links, no browsing)",
              name, len(todo))
+    run = control.Run("sync", name)
     driver = make_driver(config.HEADLESS, block_images=getattr(scraper_cls, "block_images", False))
     scraper = None
     done = changed = missing = errors = bad_in_row = 0
+    stopped = failed = False
     try:
         scraper = scraper_cls(driver)
         scraper.login()
         for r, d in todo:
             url, pid = d[URL_LABEL], str(d[SHOPIFY_ID_LABEL]).strip()
+            run.add(d.get("Title") or url, checked=1)
+            if run.stop_requested():
+                log.warning("[%s] stopped from the admin panel", name)
+                stopped = True
+                break
             p = scraper.read_product(url)
             if p is None:
                 missing += 1
@@ -417,6 +457,7 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
                 n_price, n_stock = sync_product(name, shop, pid, p)
                 done += 1
                 changed += 1 if (n_price or n_stock) else 0
+                run.add(changed=1 if (n_price or n_stock) else 0)
                 sheet.set(r, "Price (supplier)", p.price)
                 sheet.set(r, "RRP / Was", p.rrp)
                 sheet.set(r, "Availability", p.availability)
@@ -428,14 +469,17 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
                 log.info("[%s]   %s  -> %d price, %d stock changes", name, p.title, n_price, n_stock)
             except ShopifyError as e:
                 errors += 1
+                run.add(errors=1)
                 sheet.set(r, STATUS_LABEL, f"SYNC ERROR {_now()}: {e}", save=True)
                 log.error("[%s]   Shopify update failed for %s: %s", name, p.title, e)
                 if "refused" in str(e):
                     break
     except KeyboardInterrupt:
         log.warning("[%s] stopped by you", name)
+        stopped = True
     except Exception as e:
         log.error("[%s] failed: %s", name, e)
+        failed = True
     finally:
         try:
             driver.quit()
@@ -444,6 +488,8 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
         sheet.close()
         log.info("[%s] STEP 2 DONE: %d checked, %d changed in Shopify, %d missing on supplier site, %d errors",
                  name, done, changed, missing, errors)
+        run.finish("stopped" if stopped else "failed" if failed else "finished",
+                   f"{done} checked, {changed} changed, {missing} missing, {errors} errors")
     return scraper, sheet
 
 

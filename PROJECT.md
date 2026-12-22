@@ -45,6 +45,12 @@ Code: one file per supplier in `suppliers/` (`beehive.py`, `birlea.py`, `julian_
 No duplicates: a product whose link/SKU is already known is skipped; one whose SKU is already in Shopify is
 linked, not created again.
 
+**Admin panel for the client** (r57): https://ggatebeds.io/admin, one login from `.env` (`ADMIN_USERNAME`,
+`ADMIN_PASSWORD`). Dashboard (running jobs + progress, totals, last runs, schedule), Suppliers (switches for weekly
+listing / daily update / AI description, start + stop buttons, supplier logins saved encrypted), Products, Price &
+stock log (last 100), Orders (items + supplier). Tables `supplier_settings`, `supplier_credentials`, `job_runs`,
+`activity_log`.
+
 **Job control**: `main.py status` (running jobs, schedule, webhook service), `stop <job> [supplier]` (clean
 stop like Ctrl+C, no automatic retry), `start <job> [suppliers] [--limit N]` (background, server),
 `schedule --off|--on list|sync|orders`. Each kind of job has its own lock (list, sync, orders can run at the
@@ -177,6 +183,12 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 ## 8. Change log
 
 Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-22 (r57)** – Admin web panel for the client (non-technical): see products per supplier with IDs and
+  links, orders, what is processing now, last 100 price/stock updates; stop/start per supplier; AI description
+  on/off per supplier; change supplier logins. One user, login from `.env`. New tables supplier_settings,
+  supplier_credentials, job_runs, activity_log; jobs report progress and honour the switches; needs the
+  `cryptography` package (requirements.txt).
 
 - **2026-12-22** – Test endpoint for the AI rewrite (for Postman): `POST https://ggatebeds.io/ai/rewrite-test`,
   protected by header `x-api-key` (= the `ANTHROPIC_API_KEY` in `.env`, no extra token), max 30 calls/hour,

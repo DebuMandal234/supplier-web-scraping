@@ -1,0 +1,395 @@
+"""Admin panel for the client: https://ggatebeds.io/admin  (served by webhook_server.py).
+
+One login: ADMIN_USERNAME / ADMIN_PASSWORD in .env. Session cookie (signed, HttpOnly, Secure, SameSite=Strict,
+12 hours). 5 wrong passwords from one address -> locked for 15 minutes. Every change is a POST with the header
+X-Requested-With (other websites can't send it).
+
+Pages (one HTML page, admin_panel.html) and the JSON API behind them:
+  GET  /admin/api/me | dashboard | suppliers | products | activity | orders
+  POST /admin/api/login | logout
+  POST /admin/api/suppliers/<s>/settings     {"list_enabled"|"sync_enabled"|"ai_rewrite": true/false}
+  POST /admin/api/suppliers/<s>/credentials  {"username", "password"}   (password empty = keep)
+  POST /admin/api/jobs/start  {"job": "list"|"sync"|"orders", "supplier"}
+  POST /admin/api/jobs/stop   {"job": "list"|"sync", "supplier"}
+"""
+import hashlib
+import hmac
+import json
+import logging
+import os
+import time
+from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlparse
+
+import config
+
+log = logging.getLogger("admin")
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAGE = os.path.join(HERE, "admin_panel.html")
+COOKIE = "gg_admin"
+SESSION_HOURS = 12
+NO_LOGIN = {"gfw"}                       # public catalogue, no supplier login
+NAMES = {"beehive": "Beehive", "birlea": "Birlea", "julian_bowen": "Julian Bowen", "flair": "Flair", "gfw": "GFW"}
+_fails = {}                              # ip -> [times of wrong logins]
+
+
+# ------------------------------------------------------------------ auth
+def enabled():
+    return bool(config.ADMIN_USERNAME and config.ADMIN_PASSWORD)
+
+
+def _secret():
+    path = os.path.join(config.DATA_DIR, "session.key")
+    if not os.path.exists(path):
+        os.makedirs(config.DATA_DIR, exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(os.urandom(32))
+        os.chmod(path, 0o600)
+    with open(path, "rb") as f:
+        key = f.read()
+    # changing the password in .env logs out every open session
+    return hashlib.sha256(key + config.ADMIN_USERNAME.encode() + config.ADMIN_PASSWORD.encode()).digest()
+
+
+def _token():
+    exp = int(time.time()) + SESSION_HOURS * 3600
+    sig = hmac.new(_secret(), f"{config.ADMIN_USERNAME}|{exp}".encode(), hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def _valid(token):
+    try:
+        exp, sig = token.split(".", 1)
+        if int(exp) < time.time():
+            return False
+        good = hmac.new(_secret(), f"{config.ADMIN_USERNAME}|{exp}".encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(good, sig)
+    except (ValueError, AttributeError):
+        return False
+
+
+def _cookie_token(h):
+    for part in (h.headers.get("Cookie") or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == COOKIE:
+            return v
+    return ""
+
+
+def _locked(ip):
+    now = time.time()
+    _fails[ip] = [t for t in _fails.get(ip, []) if now - t < 900]
+    return len(_fails[ip]) >= 5
+
+
+# ------------------------------------------------------------------ helpers
+def _send(h, code, obj, headers=None):
+    data = json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8")
+    h.send_response(code)
+    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Content-Length", str(len(data)))
+    h.send_header("Cache-Control", "no-store")
+    for k, v in (headers or {}).items():
+        h.send_header(k, v)
+    h.end_headers()
+    h.wfile.write(data)
+
+
+def _page(h):
+    with open(PAGE, "rb") as f:
+        data = f.read()
+    h.send_response(200)
+    h.send_header("Content-Type", "text/html; charset=utf-8")
+    h.send_header("Content-Length", str(len(data)))
+    h.send_header("Cache-Control", "no-store")
+    h.send_header("X-Frame-Options", "DENY")
+    h.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                             "script-src 'self' 'unsafe-inline'; img-src 'self' data:")
+    h.end_headers()
+    h.wfile.write(data)
+
+
+def _db():
+    from core.db import Database
+    return Database(ensure_tables=False)
+
+
+def _store_handle():
+    return (config.SHOPIFY_ADMIN_STORE or config.SHOPIFY_STORE.replace(".myshopify.com", "")).strip()
+
+
+def _alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _rows(db, sql, args=()):
+    cur = db.execute(sql, args)
+    cols = [c[0] for c in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+# ------------------------------------------------------------------ API: read
+def api_dashboard(db):
+    from core import proc
+    runs = _rows(db, "SELECT * FROM job_runs WHERE status='running' ORDER BY started_at")
+    running = []
+    for r in runs:
+        if _alive(r["pid"]):
+            running.append(r)
+        else:          # the process is gone (crash, reboot)
+            db.execute("UPDATE job_runs SET status='ended' WHERE id=%s", (r["id"],))
+    db.commit()
+    last = {}
+    for r in _rows(db, "SELECT * FROM job_runs WHERE status<>'running' ORDER BY id DESC LIMIT 200"):
+        last.setdefault(f"{r['job']}:{r['supplier']}", r)
+    counts = {}
+    from core.db import table
+    for s in config.SUPPLIERS:
+        try:
+            c = db.execute(
+                f"SELECT COUNT(*), SUM(shopify_id<>''), SUM(shopify_id='' AND shopify_status NOT LIKE 'DUPLICATE%%'), "
+                f"SUM(shopify_status LIKE '%%ERROR%%'), SUM(COALESCE(description_original,'')<>'') "
+                f"FROM `{table(s)}`").fetchone()
+            counts[s] = {"total": int(c[0] or 0), "in_shopify": int(c[1] or 0), "waiting": int(c[2] or 0),
+                         "errors": int(c[3] or 0), "ai": int(c[4] or 0)}
+        except Exception:
+            counts[s] = {"total": 0, "in_shopify": 0, "waiting": 0, "errors": 0, "ai": 0}
+    week = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
+    today = datetime.now().strftime("%Y-%m-%d")
+    o = db.execute("SELECT COUNT(*), SUM(created_at>=%s) FROM orders", (week,)).fetchone()
+    a = db.execute("SELECT COUNT(*) FROM activity_log WHERE at>=%s", (today,)).fetchone()
+    return {"running": running, "last": last, "counts": counts, "names": NAMES, "schedule": proc.schedule(),
+            "orders_total": int(o[0] or 0), "orders_week": int(o[1] or 0), "activity_today": int(a[0] or 0),
+            "now": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+
+
+def api_suppliers(db):
+    from core import control
+    sets = control.all_settings(db=db) or {}
+    out = []
+    for s in config.SUPPLIERS:
+        st = sets.get(s, {})
+        out.append({"supplier": s, "name": NAMES.get(s, s), "list_enabled": bool(st.get("list_enabled", 1)),
+                    "sync_enabled": bool(st.get("sync_enabled", 1)), "ai_rewrite": bool(st.get("ai_rewrite", 0)),
+                    "needs_login": s not in NO_LOGIN,
+                    "login": control.credentials_info(s, db=db) if s not in NO_LOGIN else None})
+    return {"suppliers": out, "ai_key": bool(config.ANTHROPIC_API_KEY)}
+
+
+STATUS_FILTER = {
+    "listed": "shopify_id<>'' AND shopify_status LIKE 'listed%%'",
+    "linked": "shopify_id<>'' AND shopify_status LIKE '%%linked%%'",
+    "in_shopify": "shopify_id<>''",
+    "waiting": "shopify_id='' AND shopify_status NOT LIKE 'DUPLICATE%%'",
+    "error": "shopify_status LIKE '%%ERROR%%'",
+}
+
+
+def api_products(db, q):
+    from core.db import table
+    s = (q.get("supplier") or [config.SUPPLIERS[0]])[0]
+    if s not in config.SUPPLIERS:
+        return {"error": "unknown supplier"}
+    page = max(1, int((q.get("page") or ["1"])[0] or 1))
+    where, args = ["1=1"], []
+    term = (q.get("q") or [""])[0].strip()
+    if term:
+        where.append("(title LIKE %s OR sku LIKE %s OR shopify_id LIKE %s)")
+        args += [f"%{term}%"] * 3
+    stf = (q.get("status") or [""])[0]
+    if stf in STATUS_FILTER:
+        where.append(STATUS_FILTER[stf])
+    w = " AND ".join(where)
+    total = db.execute(f"SELECT COUNT(*) FROM `{table(s)}` WHERE {w}", tuple(args)).fetchone()[0]
+    rows = _rows(db, f"SELECT id, title, sku, url, shopify_id, price, shopify_price, availability, shopify_status, "
+                     f"synced_at, scraped_at, COALESCE(description_original,'')<>'' AS ai "
+                     f"FROM `{table(s)}` WHERE {w} ORDER BY id DESC LIMIT 50 OFFSET %s",
+                 tuple(args + [(page - 1) * 50]))
+    return {"supplier": s, "page": page, "pages": max(1, -(-int(total) // 50)), "total": int(total),
+            "rows": rows, "store": _store_handle()}
+
+
+def api_activity(db, q):
+    n = min(500, max(1, int((q.get("limit") or ["100"])[0] or 100)))
+    return {"rows": _rows(db, "SELECT * FROM activity_log ORDER BY id DESC LIMIT %s", (n,)),
+            "store": _store_handle(), "names": NAMES}
+
+
+def api_orders(db, q):
+    from core.db import table
+    page = max(1, int((q.get("page") or ["1"])[0] or 1))
+    total = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+    orders = _rows(db, "SELECT shopify_order_id, order_number, created_at, financial_status, fulfillment_status, "
+                       "cancelled_at, total, currency, customer_name FROM orders ORDER BY created_at DESC "
+                       "LIMIT 30 OFFSET %s", ((page - 1) * 30,))
+    ids = [o["shopify_order_id"] for o in orders]
+    items = []
+    if ids:
+        items = _rows(db, f"SELECT * FROM order_items WHERE shopify_order_id IN ({', '.join(['%s'] * len(ids))})",
+                      tuple(ids))
+    pids = list({i["product_id"] for i in items if i.get("product_id")})
+    where = {}
+    if pids:
+        for s in config.SUPPLIERS:
+            for r in _rows(db, f"SELECT shopify_id, url FROM `{table(s)}` WHERE shopify_id IN "
+                               f"({', '.join(['%s'] * len(pids))})", tuple(pids)):
+                where.setdefault(r["shopify_id"], {"supplier": s, "url": r["url"]})
+    for o in orders:
+        o["items"] = []
+        for i in items:
+            if i["shopify_order_id"] == o["shopify_order_id"]:
+                i = dict(i)
+                i.update(where.get(i.get("product_id"), {"supplier": "", "url": ""}))
+                o["items"].append(i)
+    return {"page": page, "pages": max(1, -(-int(total) // 30)), "total": int(total), "rows": orders,
+            "store": _store_handle(), "names": NAMES}
+
+
+# ------------------------------------------------------------------ API: change
+def api_settings(db, supplier, body):
+    from core import control
+    changed = []
+    for k in ("list_enabled", "sync_enabled", "ai_rewrite"):
+        if k in body:
+            if control.set_setting(supplier, k, bool(body[k]), db=db):
+                changed.append(k)
+    log.info("admin: %s settings changed %s", supplier, {k: body[k] for k in changed})
+    return {"ok": bool(changed)}
+
+
+def api_credentials(db, supplier, body):
+    from core import control
+    user = str(body.get("username") or "").strip()
+    pw = str(body.get("password") or "")
+    if supplier in NO_LOGIN or not user:
+        return {"ok": False, "error": "username is required"}
+    if not pw and not (control.credentials_info(supplier, db=db) or {}).get("source") == "admin panel":
+        return {"ok": False, "error": "password is required the first time"}
+    ok = control.set_credentials(supplier, user, pw, db=db)
+    log.info("admin: %s login changed (username %s%s)", supplier, user, ", new password" if pw else "")
+    return {"ok": bool(ok)}
+
+
+def api_start(body):
+    from core import proc
+    job, s = body.get("job"), body.get("supplier") or ""
+    if job == "orders":
+        argv = ["orders"]
+    elif job in ("list", "sync") and s in config.SUPPLIERS:
+        argv = [job, s]
+    else:
+        return {"ok": False, "error": "unknown job or supplier"}
+    try:
+        proc.start(argv)
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    log.info("admin: started %s", " ".join(argv))
+    return {"ok": True, "message": "Started. If another run of the same kind is busy, it starts after that one."}
+
+
+def api_stop(db, body):
+    from core import control
+    job, s = body.get("job"), body.get("supplier") or ""
+    ok = control.request_stop(job, s, db=db)
+    log.info("admin: stop requested %s %s", job, s)
+    return {"ok": bool(ok), "message": "Stopping after the current product (within about a minute)."}
+
+
+# ------------------------------------------------------------------ router
+def handle(h, path, body):
+    """Called by webhook_server for every /admin path. Returns True when handled."""
+    if not (path == "/admin" or path.startswith("/admin/")):
+        return False
+    ip = h.headers.get("X-Forwarded-For") or h.client_address[0]
+    if not enabled():
+        _send(h, 503, {"error": "Admin panel is off: set ADMIN_USERNAME and ADMIN_PASSWORD in .env"})
+        return True
+    if path in ("/admin", "/admin/") and h.command == "GET":
+        _page(h)
+        return True
+    if not path.startswith("/admin/api/"):
+        _send(h, 404, {"error": "not found"})
+        return True
+    ep = path[len("/admin/api/"):]
+    if h.command == "POST" and h.headers.get("X-Requested-With") != "admin-panel":
+        _send(h, 403, {"error": "forbidden"})
+        return True
+    try:
+        data = json.loads(body or b"{}") if h.command == "POST" else {}
+    except ValueError:
+        data = {}
+
+    if ep == "login" and h.command == "POST":
+        if _locked(ip):
+            _send(h, 429, {"error": "Too many wrong logins - try again in 15 minutes."})
+            return True
+        u_ok = hmac.compare_digest(str(data.get("username") or ""), config.ADMIN_USERNAME)
+        p_ok = hmac.compare_digest(str(data.get("password") or ""), config.ADMIN_PASSWORD)
+        if not (u_ok and p_ok):
+            _fails.setdefault(ip, []).append(time.time())
+            log.warning("admin: wrong login from %s", ip)
+            time.sleep(1)
+            _send(h, 401, {"error": "Wrong username or password."})
+            return True
+        _fails.pop(ip, None)
+        log.info("admin: login from %s", ip)
+        _send(h, 200, {"ok": True}, {"Set-Cookie": f"{COOKIE}={_token()}; Path=/admin; HttpOnly; Secure; "
+                                                   f"SameSite=Strict; Max-Age={SESSION_HOURS * 3600}"})
+        return True
+    if ep == "logout" and h.command == "POST":
+        _send(h, 200, {"ok": True}, {"Set-Cookie": f"{COOKIE}=; Path=/admin; HttpOnly; Secure; SameSite=Strict; "
+                                                   f"Max-Age=0"})
+        return True
+    if not _valid(_cookie_token(h)):
+        _send(h, 401, {"error": "login needed"})
+        return True
+    if ep == "me":
+        _send(h, 200, {"ok": True, "user": config.ADMIN_USERNAME})
+        return True
+
+    q = parse_qs(urlparse(h.path).query)
+    db = _db()
+    try:
+        if h.command == "GET" and ep == "dashboard":
+            out = api_dashboard(db)
+        elif h.command == "GET" and ep == "suppliers":
+            out = api_suppliers(db)
+        elif h.command == "GET" and ep == "products":
+            out = api_products(db, q)
+        elif h.command == "GET" and ep == "activity":
+            out = api_activity(db, q)
+        elif h.command == "GET" and ep == "orders":
+            out = api_orders(db, q)
+        elif h.command == "POST" and ep == "jobs/start":
+            out = api_start(data)
+        elif h.command == "POST" and ep == "jobs/stop":
+            out = api_stop(db, data)
+        elif h.command == "POST" and ep.startswith("suppliers/") and ep.count("/") == 2:
+            _, s, what = ep.split("/")
+            if s not in config.SUPPLIERS:
+                out = {"ok": False, "error": "unknown supplier"}
+            elif what == "settings":
+                out = api_settings(db, s, data)
+            elif what == "credentials":
+                out = api_credentials(db, s, data)
+            else:
+                out = None
+        else:
+            out = None
+        if out is None:
+            _send(h, 404, {"error": "not found"})
+        else:
+            _send(h, 200, out)
+    except Exception as e:
+        log.exception("admin API %s failed", ep)
+        _send(h, 500, {"error": f"server error: {e}"})
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+    return True

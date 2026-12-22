@@ -30,7 +30,9 @@ _broken = {}      # a non-retryable API error (wrong key, wrong model): no more 
 
 
 def wanted(supplier):
-    return (supplier or "").lower() in config.AI_REWRITE_SUPPLIERS or "all" in config.AI_REWRITE_SUPPLIERS
+    """On/off per supplier: the admin panel switch (database); the first default comes from AI_REWRITE_SUPPLIERS."""
+    from core import control
+    return bool(control.settings((supplier or "").lower()).get("ai_rewrite"))
 
 
 def enabled():

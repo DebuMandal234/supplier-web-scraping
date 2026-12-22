@@ -139,6 +139,12 @@ class Handler(BaseHTTPRequestHandler):
         who = self.headers.get("X-Forwarded-For") or self.client_address[0]
         info = {k: self.headers.get(k) for k in ("Content-Type", "User-Agent", "X-Shopify-Topic",
                                                    "X-Shopify-Shop-Domain") if self.headers.get(k)}
+        if path == "/admin" or path.startswith("/admin/"):     # admin panel: never log bodies (passwords)
+            if self.command == "POST" or path.startswith("/admin/api/login"):
+                log.info("%s %s from %s", self.command, path, who)
+            from core import admin
+            admin.handle(self, path, body)
+            return
         shown = "(saved in the database)" if path == "/shopify/webhook" else \
             (body[:5000].decode("utf-8", "replace") if body else "-")
         log.info("%s %s from %s %s body=%s", self.command, self.path, who, json.dumps(info), shown)

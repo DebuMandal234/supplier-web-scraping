@@ -131,3 +131,24 @@ def start(argv):
     subprocess.Popen(["bash", job] + list(argv), cwd=here, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return os.path.join("data", "logs")
+
+
+def schedule():
+    """The cron schedule installed by 'main.py schedule': [{"job", "when", "on"}]."""
+    if os.name == "nt":
+        return []
+    try:
+        cron = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    inside, out = False, []
+    for line in cron.splitlines():
+        if "supplier scraper >>>" in line:
+            inside = True
+        elif "supplier scraper <<<" in line:
+            inside = False
+        elif inside and line.strip():
+            off = line.startswith("#OFF#")
+            parts = line.replace("#OFF#", "").split()
+            out.append({"cron": " ".join(parts[:5]), "job": " ".join(parts[6:]), "on": not off})
+    return out

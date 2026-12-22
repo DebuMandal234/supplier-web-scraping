@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-21 r55"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-22 r57"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -75,6 +75,22 @@ def suppliers_from(arg):
     """arg is a list like ["beehive", "flair"] or ["all"]."""
     arg = [arg] if isinstance(arg, str) else arg
     return config.SUPPLIERS if "all" in arg else list(dict.fromkeys(arg))
+
+
+def switched_on(job, arg):
+    """'all' = the suppliers switched ON for this job in the admin panel; named suppliers always run."""
+    names = suppliers_from(arg)
+    arg = [arg] if isinstance(arg, str) else arg
+    if "all" not in arg:
+        return names
+    from core import control
+    field = "list_enabled" if job == "list" else "sync_enabled"
+    on = [n for n in names if control.settings(n).get(field, 1)]
+    for n in names:
+        if n not in on:
+            log.info("[%s] %s is switched OFF in the admin panel - skipped", n,
+                     "weekly listing" if job == "list" else "daily price + stock update")
+    return on
 
 
 def write_report(name, scraper, total):
@@ -233,7 +249,7 @@ def cmd_list(args):
     shop = _shop()
     if not shop:
         return
-    for name in suppliers_from(args.supplier):
+    for name in switched_on("list", args.supplier):
         try:
             scraper, sheet = jobs.run_list(name, get_scraper_class(name), make_driver, shop, limit=args.limit)
         except PermissionError as e:
@@ -280,7 +296,7 @@ def cmd_sync(args):
     shop = _shop()
     if not shop:
         return
-    for name in suppliers_from(args.supplier):
+    for name in switched_on("sync", args.supplier):
         try:
             jobs.run_sync(name, get_scraper_class(name), make_driver, shop, limit=args.limit)
         except PermissionError as e:

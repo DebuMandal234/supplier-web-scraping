@@ -75,8 +75,39 @@ ORDER_TABLES = {
         ("verified", "INT NOT NULL DEFAULT 0"), ("headers_json", "LONGTEXT"), ("payload", "LONGTEXT"),
     ],
 }
+# ---- admin panel tables (settings the client changes in the browser, job progress, price/stock activity)
+ORDER_TABLES.update({
+    "supplier_settings": [
+        ("supplier", "VARCHAR(64) NOT NULL"), ("list_enabled", "INT NOT NULL DEFAULT 1"),
+        ("sync_enabled", "INT NOT NULL DEFAULT 1"), ("ai_rewrite", "INT NOT NULL DEFAULT 0"),
+        ("stop_list_at", "VARCHAR(40) NOT NULL DEFAULT ''"), ("stop_sync_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+        ("updated_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+    ],
+    "supplier_credentials": [
+        ("supplier", "VARCHAR(64) NOT NULL"), ("username", "VARCHAR(255) NOT NULL DEFAULT ''"),
+        ("password_enc", "TEXT"), ("updated_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+    ],
+    "job_runs": [
+        ("job", "VARCHAR(20) NOT NULL DEFAULT ''"), ("supplier", "VARCHAR(64) NOT NULL DEFAULT ''"),
+        ("pid", "INT NOT NULL DEFAULT 0"), ("started_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+        ("finished_at", "VARCHAR(40) NOT NULL DEFAULT ''"), ("status", "VARCHAR(20) NOT NULL DEFAULT ''"),
+        ("checked", "INT NOT NULL DEFAULT 0"), ("listed", "INT NOT NULL DEFAULT 0"),
+        ("changed", "INT NOT NULL DEFAULT 0"), ("errors", "INT NOT NULL DEFAULT 0"),
+        ("current_item", "VARCHAR(500) NOT NULL DEFAULT ''"), ("summary", "TEXT"),
+        ("updated_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+    ],
+    "activity_log": [
+        ("at", "VARCHAR(40) NOT NULL DEFAULT ''"), ("supplier", "VARCHAR(64) NOT NULL DEFAULT ''"),
+        ("title", "VARCHAR(500) NOT NULL DEFAULT ''"), ("sku", "VARCHAR(191) NOT NULL DEFAULT ''"),
+        ("shopify_id", "VARCHAR(64) NOT NULL DEFAULT ''"), ("old_price", "VARCHAR(40) NOT NULL DEFAULT ''"),
+        ("new_price", "VARCHAR(40) NOT NULL DEFAULT ''"), ("old_stock", "VARCHAR(20) NOT NULL DEFAULT ''"),
+        ("new_stock", "VARCHAR(20) NOT NULL DEFAULT ''"),
+    ],
+})
 ORDER_INDEXES = {"orders": ("UNIQUE", "shopify_order_id"), "order_items": ("UNIQUE", "line_item_id"),
-                 "webhook": ("UNIQUE", "webhook_id")}
+                 "webhook": ("UNIQUE", "webhook_id"), "supplier_settings": ("UNIQUE", "supplier"),
+                 "supplier_credentials": ("UNIQUE", "supplier"), "job_runs": ("KEY", "started_at"),
+                 "activity_log": ("KEY", "at")}
 
 
 def _extra_ddl(dialect):
@@ -88,9 +119,11 @@ def _extra_ddl(dialect):
             out.append(f"CREATE TABLE IF NOT EXISTS `{tbl}` (`id` INT AUTO_INCREMENT PRIMARY KEY, {defs}, "
                        f"{kind} KEY uk_{col} (`{col}`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 "
                        f"COLLATE=utf8mb4_unicode_ci")
-        else:
+        elif kind == "UNIQUE":
             out.append(f"CREATE TABLE IF NOT EXISTS `{tbl}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, {defs}, "
-                       f"{kind} (`{col}`))")
+                       f"UNIQUE (`{col}`))")
+        else:
+            out.append(f"CREATE TABLE IF NOT EXISTS `{tbl}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, {defs})")
     return out
 
 

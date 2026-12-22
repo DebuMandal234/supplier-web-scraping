@@ -86,9 +86,21 @@ STOCK_BUFFER = int(os.getenv("STOCK_BUFFER", "0"))               # subtracted fr
 MISSING_RUNS_BEFORE_ZERO = int(os.getenv("MISSING_RUNS_BEFORE_ZERO", "2"))
 
 
-def credentials(supplier: str):
+def env_credentials(supplier: str):
     prefix = supplier.upper()
     return os.getenv(f"{prefix}_USERNAME", ""), os.getenv(f"{prefix}_PASSWORD", "")
+
+
+def credentials(supplier: str):
+    """Supplier login: the one saved in the admin panel (database, encrypted) if any, else .env."""
+    try:
+        from core import control
+        saved = control.get_credentials(supplier)
+        if saved:
+            return saved
+    except Exception:
+        pass
+    return env_credentials(supplier)
 
 
 def markup(supplier: str) -> float:
@@ -115,3 +127,8 @@ AI_REWRITE_SUPPLIERS = [x.strip().lower() for x in os.getenv("AI_REWRITE_SUPPLIE
 AI_REWRITE_MODEL = os.getenv("AI_REWRITE_MODEL", "claude-sonnet-5-5").strip()
 STORE_NAME = os.getenv("STORE_NAME", "G-Gate Beds").strip()
 AI_REWRITE_EXTRA = os.getenv("AI_REWRITE_EXTRA", "").strip()    # extra instructions for the rewrite (optional)
+
+# ---- admin panel (https://ggatebeds.io/admin) - one login, set here
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+SHOPIFY_ADMIN_STORE = os.getenv("SHOPIFY_ADMIN_STORE", "").strip()   # e.g. efurnituredirect (for product links)

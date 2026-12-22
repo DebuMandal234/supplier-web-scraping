@@ -8,7 +8,7 @@ Pages (one HTML page, admin_panel.html) and the JSON API behind them:
   GET  /admin/api/me | dashboard | suppliers | products | activity | orders
   POST /admin/api/login | logout
   POST /admin/api/suppliers/<s>/settings     {"list_enabled"|"sync_enabled"|"ai_rewrite": true/false}
-  POST /admin/api/suppliers/<s>/credentials  {"username", "password"}   (password empty = keep)
+  POST /admin/api/suppliers/<s>/credentials  {"username", "password"}   (both required)
   POST /admin/api/jobs/start  {"job": "list"|"sync"|"orders", "supplier"}
   POST /admin/api/jobs/stop   {"job": "list"|"sync", "supplier"}
   POST /admin/api/schedule    {"job": "list"|"sync"|"orders", "on": true/false}
@@ -266,10 +266,8 @@ def api_credentials(db, supplier, body):
     from core import control
     user = str(body.get("username") or "").strip()
     pw = str(body.get("password") or "")
-    if supplier in NO_LOGIN or not user:
-        return {"ok": False, "error": "username is required"}
-    if not pw and not (control.credentials_info(supplier, db=db) or {}).get("source") == "admin panel":
-        return {"ok": False, "error": "password is required the first time"}
+    if supplier in NO_LOGIN or not user or not pw:
+        return {"ok": False, "error": "username and password are both required"}
     ok = control.set_credentials(supplier, user, pw, db=db)
     log.info("admin: %s login changed (username %s%s)", supplier, user, ", new password" if pw else "")
     return {"ok": bool(ok)}

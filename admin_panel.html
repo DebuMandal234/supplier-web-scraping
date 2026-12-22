@@ -188,10 +188,10 @@ async function suppliers(){
       ${s.needs_login?`<details style="border-top:1px solid var(--line);padding-top:8px"><summary><b>Supplier login</b>
           <span class="muted">${s.login&&s.login.username?esc(s.login.username):"not set"}</span></summary>
         <form class="cred" data-s="${s.supplier}" style="display:grid;gap:8px;margin-top:8px">
-          <input name="username" placeholder="Username / email" value="${esc(s.login?s.login.username:"")}" autocomplete="off" required>
-          <input name="password" type="password" placeholder="New password (empty = keep the current one)" autocomplete="new-password">
+          <input name="username" placeholder="Username / email" value="" autocomplete="off" required>
+          <input name="password" type="password" placeholder="Password" value="" autocomplete="new-password" required>
           <button class="btn pri">Save login</button>
-          <div class="muted">Saved encrypted on the server and used from the next run.</div></form></details>`
+          <div class="muted">Enter both, then save. Saved encrypted on the server and used from the next run.</div></form></details>`
         :`<div class="muted" style="border-top:1px solid var(--line);padding-top:8px">No login needed (public catalogue).</div>`}
     </div>`).join("")}</div>`;
   document.querySelectorAll(".tog input").forEach(i => i.onchange = async () => {
@@ -203,7 +203,7 @@ async function suppliers(){
     try { await api("jobs/stop",{job:"list",supplier:s}); await api("jobs/stop",{job:"sync",supplier:s}); toast("Stopping after the current product"); } catch(e){ toast(e.message); } });
   document.querySelectorAll("form.cred").forEach(f => f.onsubmit = async e => { e.preventDefault();
     try { const r = await api(`suppliers/${f.dataset.s}/credentials`, {username:f.username.value, password:f.password.value});
-      if(!r.ok) throw new Error(r.error||"not saved"); f.password.value=""; toast("Login saved"); } catch(err){ toast(err.message); } });
+      if(!r.ok) throw new Error(r.error||"not saved"); f.reset(); toast("Login saved"); suppliers(); } catch(err){ toast(err.message); } });
 }
 
 async function products(){

@@ -186,6 +186,9 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-22** – Admin panel made simpler and colourful: less text everywhere, supplier logins never shown
+  (only a "Change login" form with empty fields), coloured dashboard tiles and supplier cards.
+
 - **2026-12-22 (r60)** – Admin panel **Pricing** tab: the client changes VAT, profit margin, delivery charges and
   weight steps (to compete on price); "Try it" calculator; saved in table `pricing_settings`; applied to new
   listings immediately and to all listed products at the next daily price + stock update.

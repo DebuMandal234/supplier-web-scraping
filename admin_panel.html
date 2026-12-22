@@ -6,12 +6,13 @@
 <meta name="robots" content="noindex, nofollow">
 <title>G-Gate Beds – Supplier admin</title>
 <style>
-  :root{--bg:#f6f7f9;--card:#fff;--ink:#17202a;--muted:#6b7480;--line:#e3e6ea;--brand:#1f3a5f;--ok:#1f8a4c;
-        --warn:#b7791f;--bad:#c0392b;--chip:#eef1f5;--radius:10px}
+  :root{--bg:#f4f6fb;--card:#fff;--ink:#1d2433;--muted:#6b7385;--line:#e6e9f0;--brand:#3b5bdb;--brand2:#7048e8;
+        --ok:#2f9e44;--warn:#e67700;--bad:#e03131;--chip:#eef1f7;--radius:14px;
+        --c1:#4263eb;--c2:#12b886;--c3:#f76707;--c4:#ae3ec9;--c5:#1c7ed6}
   *{box-sizing:border-box}
   body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
        background:var(--bg);color:var(--ink)}
-  header{background:var(--brand);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  header{background:linear-gradient(90deg,var(--brand),var(--brand2));color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
   header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.2px}
   nav{display:flex;gap:4px;flex-wrap:wrap}
   nav button{background:transparent;border:0;color:#cfd9e6;padding:7px 12px;border-radius:6px;cursor:pointer;font:inherit}
@@ -22,13 +23,23 @@
   main{max-width:1200px;margin:0 auto;padding:20px}
   h2{font-size:15px;margin:22px 0 10px;color:#2b3542}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;
+        box-shadow:0 1px 3px rgba(30,40,80,.06)}
+  .kpi{border:0;color:#fff}
+  .kpi .l{color:rgba(255,255,255,.85)!important}
+  .kpi.k1{background:linear-gradient(135deg,#4263eb,#5c7cfa)} .kpi.k2{background:linear-gradient(135deg,#12b886,#38d9a9)}
+  .kpi.k3{background:linear-gradient(135deg,#f76707,#ffa94d)} .kpi.k4{background:linear-gradient(135deg,#ae3ec9,#da77f2)}
+  .kpi.k5{background:linear-gradient(135deg,#1c7ed6,#4dabf7)}
+  .sup{border-top:5px solid var(--sc,#4263eb);align-content:start}
+  .sup .row .btn{flex:1;padding:6px 8px;white-space:nowrap}
+  .btn.go{background:#e6fcf5;border-color:#96f2d7;color:#087f5b} .btn.up{background:#e7f5ff;border-color:#a5d8ff;color:#1864ab}
+  .btn.danger{background:#fff5f5}
   .kpi .n{font-size:24px;font-weight:650}
   .kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
   table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
         overflow:hidden}
   th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-  th{background:#fafbfc;font-weight:600;color:#3b4552;font-size:12px;text-transform:uppercase;letter-spacing:.3px}
+  th{background:#f1f3fa;font-weight:600;color:#3b4552;font-size:12px;text-transform:uppercase;letter-spacing:.3px}
   tr:last-child td{border-bottom:0}
   .wrap{overflow-x:auto}
   .muted{color:var(--muted)}
@@ -51,10 +62,11 @@
   .tog span{position:absolute;inset:0;background:#cfd5dc;border-radius:24px;cursor:pointer;transition:.2s}
   .tog span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
   .tog input:checked+span{background:var(--ok)}
+  .switch b{font-weight:600}
   .tog input:checked+span:before{transform:translateX(18px)}
   .bar{height:6px;background:var(--chip);border-radius:6px;overflow:hidden;margin-top:6px}
   .bar i{display:block;height:100%;background:var(--brand);width:0}
-  .run{border-left:4px solid var(--ok)}
+  .run{border-left:5px solid var(--ok);background:#f4fcf6}
   #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#17202a;color:#fff;padding:9px 16px;
          border-radius:8px;display:none;z-index:9;max-width:90vw}
   .login{max-width:340px;margin:12vh auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:26px}
@@ -70,7 +82,7 @@
   .unit{position:relative} .unit span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--muted)}
   .unit input{padding-right:30px} .unit.pre span{left:10px;right:auto} .unit.pre input{padding-left:22px;padding-right:9px}
   .steps td{padding:5px 8px} .steps input{width:100px}
-  .calc{background:#f0f4f9;border:1px solid #d9e2ee}
+  .calc{background:linear-gradient(160deg,#edf2ff,#f8f0fc);border:1px solid #dbe4ff}
   .big{font-size:22px;font-weight:650}
   @media (max-width:640px){main{padding:12px} th,td{padding:7px}}
 </style>
@@ -138,7 +150,7 @@ async function dashboard(){
       <div style="margin-top:6px">Now: ${esc(r.current_item||"starting…")}</div>
       <div class="row" style="margin-top:8px"><button class="btn danger" data-stop="${esc(r.job)}:${esc(r.supplier)}">Stop</button></div></div>`).join("")
     : `<div class="card muted">Nothing is running right now.</div>`;
-  const JOBNAME = {list:"Weekly new products (all suppliers)", sync:"Daily price + stock (all suppliers)", orders:"Fetch orders"};
+  const JOBNAME = {list:"Weekly new products", sync:"Daily price + stock", orders:"Orders"};
   const sched = d.schedule.length ? d.schedule.map(s=>{ const k=s.job.split(" ")[0];
       return `<tr><td>${esc(JOBNAME[k]||s.job)}</td><td>${esc(cronText(s.cron))}</td>
       <td><label class="tog"><input type="checkbox" data-sched="${esc(k)}" ${s.on?"checked":""}><span></span></label></td></tr>`; }).join("")
@@ -149,18 +161,16 @@ async function dashboard(){
       <td>${y?`${esc(y.finished_at||y.started_at)}<br><span class="muted">${esc(y.status)} · ${esc(y.summary||"")}</span>`:"–"}</td></tr>`; }).join("");
   $("#main").innerHTML = `
     <div class="grid">
-      <div class="card kpi"><div class="l">Products saved</div><div class="n">${c.total}</div></div>
-      <div class="card kpi"><div class="l">In Shopify</div><div class="n">${c.in_shopify}</div></div>
-      <div class="card kpi"><div class="l">Waiting to be listed</div><div class="n">${c.waiting}</div></div>
-      <div class="card kpi"><div class="l">Orders (last 7 days)</div><div class="n">${d.orders_week}</div></div>
-      <div class="card kpi"><div class="l">Price/stock changes today</div><div class="n">${d.activity_today}</div></div>
+      <div class="card kpi k1"><div class="l">Products</div><div class="n">${c.total}</div></div>
+      <div class="card kpi k2"><div class="l">In Shopify</div><div class="n">${c.in_shopify}</div></div>
+      <div class="card kpi k3"><div class="l">Waiting</div><div class="n">${c.waiting}</div></div>
+      <div class="card kpi k4"><div class="l">Orders this week</div><div class="n">${d.orders_week}</div></div>
+      <div class="card kpi k5"><div class="l">Changes today</div><div class="n">${d.activity_today}</div></div>
     </div>
     <h2>Running now</h2><div class="grid">${running}</div>
-    <h2>Suppliers</h2><div class="wrap"><table><tr><th>Supplier</th><th>Saved</th><th>In Shopify</th><th>Waiting</th><th>Errors</th><th>Last weekly listing</th><th>Last price + stock update</th></tr>${rows}</table></div>
-    <h2>Schedule</h2><div class="wrap"><table><tr><th>Job</th><th>When (UK time)</th><th>On / off</th></tr>${sched}</table></div>
-    <p class="muted">Switching a job off stops it from starting on its schedule; a run that is busy now keeps going (use Stop for that).
-      Single suppliers can be switched off on the Suppliers page.</p>
-    <p class="muted">Updated ${esc(d.now)} · refreshes every 10 seconds</p>`;
+    <h2>Suppliers</h2><div class="wrap"><table><tr><th>Supplier</th><th>Products</th><th>In Shopify</th><th>Waiting</th><th>Errors</th><th>Last new products</th><th>Last price update</th></tr>${rows}</table></div>
+    <h2>Schedule</h2><div class="wrap"><table><tr><th>Job</th><th>When</th><th>On / off</th></tr>${sched}</table></div>
+    <p class="muted">Updated ${esc(d.now)}</p>`;
   document.querySelectorAll("[data-stop]").forEach(b => b.onclick = () => stopJob(...b.dataset.stop.split(":")));
   document.querySelectorAll("[data-sched]").forEach(i => i.onchange = async () => {
     clearInterval(timer);
@@ -174,46 +184,43 @@ function cronText(c){ const p=c.split(" "); if(c.startsWith("*/10")) return "eve
   if(p[4]==="*") return `every day at ${t}`; return c; }
 
 async function stopJob(job, s){
-  if (!confirm(`Stop "${JOB[job]}" for ${NAMES[s]||s} now?\nIt stops after the product it is working on.`)) return;
+  if (!confirm(`Stop ${JOB[job]} for ${NAMES[s]||s}?`)) return;
   try { const r = await api("jobs/stop", {job, supplier:s}); toast(r.message||"Stopping…"); } catch(e){ toast(e.message); }
 }
 async function startJob(job, s){
-  if (!confirm(`Start "${JOB[job]}"${s?" for "+(NAMES[s]||s):""} now?`)) return;
+  if (!confirm(`Start ${JOB[job]}${s?" for "+(NAMES[s]||s):""}?`)) return;
   try { const r = await api("jobs/start", {job, supplier:s}); toast(r.message||"Started"); } catch(e){ toast(e.message); }
 }
 
+const SUPCOLOR = {beehive:"#f59f00", birlea:"#4263eb", julian_bowen:"#12b886", flair:"#ae3ec9", gfw:"#1c7ed6"};
 async function suppliers(){
   let d; try { d = await api("suppliers"); } catch(e){ return; }
   const tg = (s,k,v) => `<label class="tog"><input type="checkbox" data-s="${s}" data-k="${k}" ${v?"checked":""}><span></span></label>`;
-  $("#main").innerHTML = `${d.ai_key?"":`<div class="card warn" style="margin-bottom:12px">AI descriptions need the Claude API key on the server – ask your developer.</div>`}
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${d.suppliers.map(s=>`
-    <div class="card sup"><div class="head"><h3>${esc(s.name)}</h3></div>
-      <div class="switch"><div><b>Weekly new products</b><div class="muted">Every Monday: finds and lists new products</div></div>${tg(s.supplier,"list_enabled",s.list_enabled)}</div>
-      <div class="switch"><div><b>Daily price + stock</b><div class="muted">Every day: updates prices and stock</div></div>${tg(s.supplier,"sync_enabled",s.sync_enabled)}</div>
-      <div class="switch"><div><b>AI description</b><div class="muted">New listings get a description written for G-Gate Beds</div></div>${tg(s.supplier,"ai_rewrite",s.ai_rewrite)}</div>
+  $("#main").innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));align-items:start">${d.suppliers.map(s=>`
+    <div class="card sup" style="--sc:${SUPCOLOR[s.supplier]||"#4263eb"}"><h3>${esc(s.name)}</h3>
+      <div class="switch"><b>Weekly new products</b>${tg(s.supplier,"list_enabled",s.list_enabled)}</div>
+      <div class="switch"><b>Daily price + stock</b>${tg(s.supplier,"sync_enabled",s.sync_enabled)}</div>
+      <div class="switch"><b>AI description</b>${tg(s.supplier,"ai_rewrite",s.ai_rewrite)}</div>
       <div class="row" style="border-top:1px solid var(--line);padding-top:10px">
-        <button class="btn" data-start="list:${s.supplier}">Find new products now</button>
-        <button class="btn" data-start="sync:${s.supplier}">Update prices now</button>
+        <button class="btn go" data-start="list:${s.supplier}">Find new</button>
+        <button class="btn up" data-start="sync:${s.supplier}">Update prices</button>
         <button class="btn danger" data-stopall="${s.supplier}">Stop</button></div>
-      ${s.needs_login?`<details style="border-top:1px solid var(--line);padding-top:8px"><summary><b>Supplier login</b>
-          <span class="muted">${s.login&&s.login.username?esc(s.login.username):"not set"}</span></summary>
+      ${s.needs_login?`<details style="border-top:1px solid var(--line);padding-top:8px"><summary><b>Change login</b></summary>
         <form class="cred" data-s="${s.supplier}" style="display:grid;gap:8px;margin-top:8px">
           <input name="username" placeholder="Username / email" value="" autocomplete="off" required>
           <input name="password" type="password" placeholder="Password" value="" autocomplete="new-password" required>
-          <button class="btn pri">Save login</button>
-          <div class="muted">Enter both, then save. Saved encrypted on the server and used from the next run.</div></form></details>`
-        :`<div class="muted" style="border-top:1px solid var(--line);padding-top:8px">No login needed (public catalogue).</div>`}
+          <button class="btn pri">Save</button></form></details>`:""}
     </div>`).join("")}</div>`;
   document.querySelectorAll(".tog input").forEach(i => i.onchange = async () => {
     try { await api(`suppliers/${i.dataset.s}/settings`, {[i.dataset.k]: i.checked}); toast("Saved"); }
     catch(e){ i.checked=!i.checked; toast(e.message); } });
   document.querySelectorAll("[data-start]").forEach(b => b.onclick = () => startJob(...b.dataset.start.split(":")));
   document.querySelectorAll("[data-stopall]").forEach(b => b.onclick = async () => {
-    const s=b.dataset.stopall; if(!confirm(`Stop everything running for ${NAMES[s]||s}?`)) return;
-    try { await api("jobs/stop",{job:"list",supplier:s}); await api("jobs/stop",{job:"sync",supplier:s}); toast("Stopping after the current product"); } catch(e){ toast(e.message); } });
+    const s=b.dataset.stopall; if(!confirm(`Stop ${NAMES[s]||s}?`)) return;
+    try { await api("jobs/stop",{job:"list",supplier:s}); await api("jobs/stop",{job:"sync",supplier:s}); toast("Stopping"); } catch(e){ toast(e.message); } });
   document.querySelectorAll("form.cred").forEach(f => f.onsubmit = async e => { e.preventDefault();
     try { const r = await api(`suppliers/${f.dataset.s}/credentials`, {username:f.username.value, password:f.password.value});
-      if(!r.ok) throw new Error(r.error||"not saved"); f.reset(); toast("Login saved"); suppliers(); } catch(err){ toast(err.message); } });
+      if(!r.ok) throw new Error(r.error||"not saved"); f.reset(); f.closest("details").open=false; toast("Login saved"); } catch(err){ toast(err.message); } });
 }
 
 async function products(){
@@ -224,12 +231,12 @@ async function products(){
       <select id="ps">${Object.keys(NAMES).map(k=>`<option value="${k}" ${k===st.supplier?"selected":""}>${NAMES[k]}</option>`).join("")}</select>
       <select id="pf"><option value="">All</option><option value="in_shopify">In Shopify</option><option value="listed">Listed by the program</option>
         <option value="linked">Linked to existing</option><option value="waiting">Waiting to be listed</option><option value="error">Errors</option></select>
-      <input id="pq" placeholder="Search title, SKU or Shopify ID" value="${esc(st.q)}" style="flex:1;min-width:180px">
+      <input id="pq" placeholder="Search" value="${esc(st.q)}" style="flex:1;min-width:180px">
       <span class="muted">${d.total} products</span></div>
-    <div class="wrap"><table><tr><th>Product (supplier link)</th><th>SKU</th><th>Shopify ID</th><th>Our store</th><th>Supplier price</th><th>Our price</th><th>Stock</th><th>Status</th><th>Last update</th></tr>
+    <div class="wrap"><table><tr><th>Product</th><th>SKU</th><th>Shopify ID</th><th>Our store</th><th>Supplier price</th><th>Our price</th><th>Stock</th><th>Status</th><th>Last update</th></tr>
     ${d.rows.map(r=>`<tr><td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${Number(r.ai)?' <span class="chip">AI text</span>':""}</td>
       <td>${esc(r.sku)}</td><td>${esc(r.shopify_id||"–")}</td>
-      <td>${r.shopify_id&&d.store?`<a href="https://admin.shopify.com/store/${esc(d.store)}/products/${esc(r.shopify_id)}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:'<span class="muted">not listed</span>'}</td>
+      <td>${r.shopify_id&&d.store?`<a href="https://admin.shopify.com/store/${esc(d.store)}/products/${esc(r.shopify_id)}" target="_blank" rel="noopener">Open ↗</a>`:'<span class="muted">not listed</span>'}</td>
       <td>£${esc(r.price)}</td><td>£${esc(r.shopify_price)}</td>
       <td>${esc(r.availability)}</td><td>${statusChip(r.shopify_status)}</td><td class="muted">${esc(r.synced_at||r.scraped_at)}</td></tr>`).join("")
       || `<tr><td colspan="9" class="muted">No products.</td></tr>`}</table></div>
@@ -245,7 +252,7 @@ async function products(){
 async function activity(){
   let d; try { d = await api("activity?limit=100"); } catch(e){ return; }
   const arrow = (a,b) => (a===""&&b==="") ? '<span class="muted">–</span>' : `${esc(a)} → <b>${esc(b)}</b>`;
-  $("#main").innerHTML = `<p class="muted">The last 100 price and stock changes sent to Shopify.</p>
+  $("#main").innerHTML = `
     <div class="wrap"><table><tr><th>Time</th><th>Supplier</th><th>Product</th><th>Shopify ID</th><th>Price</th><th>Stock</th></tr>
     ${d.rows.map(r=>`<tr><td class="muted">${esc(r.at)}</td><td>${esc(NAMES[r.supplier]||r.supplier)}</td><td>${esc(r.title)}<div class="muted">${esc(r.sku)}</div></td>
       <td>${shopifyLink(d.store, r.shopify_id)}</td><td>${r.new_price!==""?arrow("£"+r.old_price,"£"+r.new_price):arrow("","")}</td><td>${arrow(r.old_stock,r.new_stock)}</td></tr>`).join("")
@@ -254,8 +261,8 @@ async function activity(){
 
 async function orders(){
   let d; try { d = await api("orders?page="+state.ordersPage); } catch(e){ return; }
-  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><span class="muted">${d.total} orders saved (fetched from Shopify every 10 minutes)</span>
-      <span class="sp" style="flex:1"></span><button class="btn" id="fo">Fetch new orders now</button></div>
+  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><span class="muted">${d.total} orders</span>
+      <span class="sp" style="flex:1"></span><button class="btn up" id="fo">Check new orders</button></div>
     <div class="wrap"><table><tr><th>Order</th><th>Date</th><th>Customer</th><th>Total</th><th>Payment</th><th>Fulfilment</th><th>Items (supplier)</th></tr>
     ${d.rows.map(o=>`<tr><td><b>${esc(o.order_number)}</b></td><td class="muted">${esc((o.created_at||"").replace("T"," ").slice(0,16))}</td>
       <td>${esc(o.customer_name||"–")}</td><td>${esc(o.total)} ${esc(o.currency)}</td>
@@ -278,31 +285,29 @@ async function pricing(){
   const stepRows = (c.weight_steps||[]).map(([kg,fee]) => stepRow(kg,fee)).join("");
   $("#main").innerHTML = `
     <div class="card" style="margin-bottom:14px">
-      <b>How the store price is worked out</b>
-      <div style="margin-top:6px;font-family:ui-monospace,Menlo,Consolas,monospace">Price = (Supplier price + VAT + Delivery) × (1 + Profit margin) → rounded up to …9.99</div>
-      <div class="muted" style="margin-top:6px">Changes apply to new listings straight away, and to all listed products at the next daily price + stock update.
-        ${d.updated_at?`Last changed ${esc(d.updated_at)}.`:"Using the original settings."}</div></div>
+      <b>Price = (Supplier price + VAT + Delivery) × (1 + Margin)</b>, rounded up to …9.99
+      <div class="muted" style="margin-top:4px">Saved prices apply from the next daily update.${d.updated_at?` Last changed ${esc(d.updated_at)}.`:""}</div></div>
     <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(260px,1fr);align-items:start">
     <form class="card form" id="pf">
       <div><h2 style="margin-top:0">Tax and margin</h2>
-        <div class="field"><div><b>VAT</b><div class="hint">Added to the supplier price (UK standard: 20%)</div></div>${num("vat_percent", c.vat_percent, "%")}</div>
-        <div class="field"><div><b>Profit margin</b><div class="hint">Lower it to be cheaper than competitors, raise it to earn more per sale</div></div>${num("margin_percent", c.margin_percent, "%")}</div>
-        <div class="field"><div><b>Margin is taken on</b><div class="hint">Total = supplier price + VAT + delivery (default)</div></div>
+        <div class="field"><div><b>VAT</b></div>${num("vat_percent", c.vat_percent, "%")}</div>
+        <div class="field"><div><b>Profit margin</b></div>${num("margin_percent", c.margin_percent, "%")}</div>
+        <div class="field"><div><b>Margin on</b></div>
           <select id="margin_on"><option value="total">Total cost</option><option value="supplier_price">Supplier price only</option></select></div>
-        <div class="field"><div><b>Round up to …9.99</b><div class="hint">e.g. £537.30 → £539.99</div></div>
+        <div class="field"><div><b>Round up to …9.99</b></div>
           <label class="tog"><input id="round_9_99" type="checkbox" ${c.round_9_99?"checked":""}><span></span></label></div></div>
       <div><h2>Delivery charge</h2>
-        <div class="field"><div><b>Big items</b><div class="hint">Beds, sofas, wardrobes, mattresses, dining sets … (and anything heavier than the last weight step)</div></div>${num("delivery_max", c.delivery_max, "£", true)}</div>
-        <div class="field"><div><b>Medium items without a weight</b><div class="hint">Sideboards, chests, desks, TV units, bookcases …</div></div>${num("delivery_medium", c.delivery_medium, "£", true)}</div>
-        <div class="field"><div><b>Small items without a weight</b><div class="hint">Everything else</div></div>${num("delivery_min", c.delivery_min, "£", true)}</div>
-        <div style="padding-top:8px;border-top:1px solid var(--line)"><b>By weight</b> <span class="hint muted">(used when the supplier gives the weight; big items always use the big-item charge)</span>
+        <div class="field"><div><b>Big items</b> <span class="muted">(beds, sofas, wardrobes)</span></div>${num("delivery_max", c.delivery_max, "£", true)}</div>
+        <div class="field"><div><b>Medium items</b> <span class="muted">(sideboards, chests)</span></div>${num("delivery_medium", c.delivery_medium, "£", true)}</div>
+        <div class="field"><div><b>Small items</b></div>${num("delivery_min", c.delivery_min, "£", true)}</div>
+        <div style="padding-top:8px;border-top:1px solid var(--line)"><b>By weight</b>
           <table class="steps" style="margin-top:8px;max-width:380px"><tr><th>Up to (kg)</th><th>Delivery (£)</th><th></th></tr><tbody id="steps">${stepRows}</tbody></table>
-          <button type="button" class="btn" id="addstep" style="margin-top:8px">+ Add weight step</button></div></div>
+          <button type="button" class="btn" id="addstep" style="margin-top:8px">+ Add step</button></div></div>
       <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
-        <button class="btn pri">Save pricing</button><button type="button" class="btn" id="undo">Undo changes</button>
-        <button type="button" class="btn" id="dflt">Original settings</button></div>
+        <button class="btn pri">Save pricing</button><button type="button" class="btn" id="undo">Undo</button>
+        <button type="button" class="btn" id="dflt">Reset</button></div>
     </form>
-    <div class="card calc"><b>Try it</b><div class="hint muted">See the store price before saving</div>
+    <div class="card calc"><b>Try it</b>
       <div style="display:grid;gap:8px;margin-top:10px">
         <label>Supplier price (£, excl. VAT)<input id="cx" type="number" step="0.01" value="265" style="width:100%"></label>
         <label>Product type<select id="ct" style="width:100%"><option value="big">Big item (bed, sofa …)</option><option value="medium">Medium item (sideboard …)</option>
@@ -315,9 +320,9 @@ async function pricing(){
   ["cx","ct","cw"].forEach(id => $("#"+id).oninput = $("#"+id).onchange = calc);
   $("#addstep").onclick = () => { $("#steps").insertAdjacentHTML("beforeend", stepRow("", "")); bindSteps(); };
   $("#undo").onclick = () => pricing();
-  $("#dflt").onclick = () => { fill(df); toast("Original settings filled in – press Save to use them"); };
+  $("#dflt").onclick = () => { fill(df); toast("Reset – press Save to keep it"); };
   form.onsubmit = async e => { e.preventDefault();
-    if(!confirm("Save the new pricing?\nAll listed products get the new prices at the next daily update.")) return;
+    if(!confirm("Save pricing?")) return;
     try { const r = await api("pricing", read()); if(!r.ok) throw new Error(r.error); toast(r.message); pricing(); }
     catch(err){ toast(err.message); } };
   bindSteps(); calc();
@@ -347,8 +352,8 @@ function calc(){
   const now = priceFor(pricingData.current, x, type, w), nw = priceFor(read(), x, type, w);
   const f = v => "£"+v.toFixed(2);
   $("#cres").innerHTML = `<div class="muted">Supplier ${f(x)} + VAT → ${f(nw.vat)}, + delivery ${f(nw.d)}, + margin → ${f(nw.raw)}</div>
-    <div style="margin-top:8px">New store price</div><div class="big">${f(nw.v)}</div>
-    <div class="muted">Current settings: ${f(now.v)}${Math.abs(nw.v-now.v)>0.004?` (${nw.v>now.v?"+":"−"}${f(Math.abs(nw.v-now.v))})`:""}</div>`;
+    <div style="margin-top:8px">Store price</div><div class="big">${f(nw.v)}</div>
+    <div class="muted">Now: ${f(now.v)}${Math.abs(nw.v-now.v)>0.004?` (${nw.v>now.v?"+":"−"}${f(Math.abs(nw.v-now.v))})`:""}</div>`;
 }
 
 api("me").then(shell).catch(e => { if (e.message!=="login") showLogin(e.message); });

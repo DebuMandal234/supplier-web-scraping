@@ -178,8 +178,7 @@ def api_suppliers(db):
         st = sets.get(s, {})
         out.append({"supplier": s, "name": NAMES.get(s, s), "list_enabled": bool(st.get("list_enabled", 1)),
                     "sync_enabled": bool(st.get("sync_enabled", 1)), "ai_rewrite": bool(st.get("ai_rewrite", 0)),
-                    "needs_login": s not in NO_LOGIN,
-                    "login": control.credentials_info(s, db=db) if s not in NO_LOGIN else None})
+                    "needs_login": s not in NO_LOGIN})
     return {"suppliers": out, "ai_key": bool(config.ANTHROPIC_API_KEY)}
 
 

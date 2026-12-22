@@ -184,6 +184,9 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-22 (r59)** – Admin panel: on/off switch for each scheduled job (weekly listing, daily price + stock,
+  orders) on the Dashboard.
+
 - **2026-12-22 (r58)** – Fix: `db-check` failed on MySQL creating the new tables (index definition "KEY KEY").
 
 - **2026-12-22 (r57)** – Admin web panel for the client (non-technical): see products per supplier with IDs and

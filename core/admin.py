@@ -11,6 +11,7 @@ Pages (one HTML page, admin_panel.html) and the JSON API behind them:
   POST /admin/api/suppliers/<s>/credentials  {"username", "password"}   (password empty = keep)
   POST /admin/api/jobs/start  {"job": "list"|"sync"|"orders", "supplier"}
   POST /admin/api/jobs/stop   {"job": "list"|"sync", "supplier"}
+  POST /admin/api/schedule    {"job": "list"|"sync"|"orders", "on": true/false}
 """
 import hashlib
 import hmac
@@ -368,6 +369,11 @@ def handle(h, path, body):
             out = api_start(data)
         elif h.command == "POST" and ep == "jobs/stop":
             out = api_stop(db, data)
+        elif h.command == "POST" and ep == "schedule":
+            from core import proc
+            ok, msg = proc.set_schedule(str(data.get("job") or ""), bool(data.get("on")))
+            log.info("admin: schedule %s -> %s (%s)", data.get("job"), data.get("on"), msg)
+            out = {"ok": ok, "message": msg}
         elif h.command == "POST" and ep.startswith("suppliers/") and ep.count("/") == 2:
             _, s, what = ep.split("/")
             if s not in config.SUPPLIERS:

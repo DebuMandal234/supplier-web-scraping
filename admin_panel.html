@@ -46,7 +46,7 @@
   .sup .head{display:flex;justify-content:space-between;align-items:center}
   .sup h3{margin:0;font-size:16px}
   .switch{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
-  .tog{position:relative;width:42px;height:24px;flex:none}
+  .tog{position:relative;display:inline-block;width:42px;height:24px;flex:none}
   .tog input{opacity:0;width:0;height:0}
   .tog span{position:absolute;inset:0;background:#cfd5dc;border-radius:24px;cursor:pointer;transition:.2s}
   .tog span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
@@ -128,7 +128,10 @@ async function dashboard(){
       <div style="margin-top:6px">Now: ${esc(r.current_item||"starting…")}</div>
       <div class="row" style="margin-top:8px"><button class="btn danger" data-stop="${esc(r.job)}:${esc(r.supplier)}">Stop</button></div></div>`).join("")
     : `<div class="card muted">Nothing is running right now.</div>`;
-  const sched = d.schedule.length ? d.schedule.map(s=>`<tr><td>${esc(s.job)}</td><td>${esc(cronText(s.cron))}</td><td>${s.on?'<span class="chip ok">ON</span>':'<span class="chip bad">OFF</span>'}</td></tr>`).join("")
+  const JOBNAME = {list:"Weekly new products (all suppliers)", sync:"Daily price + stock (all suppliers)", orders:"Fetch orders"};
+  const sched = d.schedule.length ? d.schedule.map(s=>{ const k=s.job.split(" ")[0];
+      return `<tr><td>${esc(JOBNAME[k]||s.job)}</td><td>${esc(cronText(s.cron))}</td>
+      <td><label class="tog"><input type="checkbox" data-sched="${esc(k)}" ${s.on?"checked":""}><span></span></label></td></tr>`; }).join("")
     : `<tr><td colspan="3" class="muted">No schedule installed.</td></tr>`;
   const rows = Object.keys(d.counts).map(s => { const x=d.counts[s], l=d.last["list:"+s], y=d.last["sync:"+s];
     return `<tr><td><b>${esc(NAMES[s]||s)}</b></td><td>${x.total}</td><td>${x.in_shopify}</td><td>${x.waiting}</td><td>${x.errors?`<span class="bad">${x.errors}</span>`:0}</td>
@@ -144,9 +147,16 @@ async function dashboard(){
     </div>
     <h2>Running now</h2><div class="grid">${running}</div>
     <h2>Suppliers</h2><div class="wrap"><table><tr><th>Supplier</th><th>Saved</th><th>In Shopify</th><th>Waiting</th><th>Errors</th><th>Last weekly listing</th><th>Last price + stock update</th></tr>${rows}</table></div>
-    <h2>Schedule</h2><div class="wrap"><table><tr><th>Job</th><th>When (UK time)</th><th>State</th></tr>${sched}</table></div>
+    <h2>Schedule</h2><div class="wrap"><table><tr><th>Job</th><th>When (UK time)</th><th>On / off</th></tr>${sched}</table></div>
+    <p class="muted">Switching a job off stops it from starting on its schedule; a run that is busy now keeps going (use Stop for that).
+      Single suppliers can be switched off on the Suppliers page.</p>
     <p class="muted">Updated ${esc(d.now)} · refreshes every 10 seconds</p>`;
   document.querySelectorAll("[data-stop]").forEach(b => b.onclick = () => stopJob(...b.dataset.stop.split(":")));
+  document.querySelectorAll("[data-sched]").forEach(i => i.onchange = async () => {
+    clearInterval(timer);
+    try { const r = await api("schedule", {job:i.dataset.sched, on:i.checked}); if(!r.ok) throw new Error(r.message); toast(r.message); }
+    catch(e){ i.checked=!i.checked; toast(e.message); }
+    timer = setInterval(dashboard, 10000); });
 }
 
 function cronText(c){ const p=c.split(" "); if(c.startsWith("*/10")) return "every 10 minutes";

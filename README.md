@@ -48,7 +48,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r58**.
+Every start prints `Supplier scraper version ...` – it should say **r59**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -271,7 +271,8 @@ systemctl restart supplier-webhook        # after 'bash update_vps.sh' changed w
 One login, set in `.env`: `ADMIN_USERNAME` / `ADMIN_PASSWORD` (panel off while empty; changing the password logs
 everyone out). Served by the webhook service (`webhook_server.py` + `core/admin.py` + `admin_panel.html`).
 * **Dashboard**: what is running now (supplier, products checked, current product, Stop button), totals per
-  supplier, last weekly listing / price update per supplier, the schedule.
+  supplier, last weekly listing / price update per supplier, the schedule with an on/off switch per job
+  (weekly listing, daily price + stock, orders) – same as `main.py schedule --off/--on`.
 * **Suppliers**: per supplier switches *Weekly new products*, *Daily price + stock*, *AI description*; buttons
   *Find new products now*, *Update prices now*, *Stop*; the supplier login (saved encrypted in the database,
   used instead of `.env`).

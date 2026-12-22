@@ -152,3 +152,33 @@ def schedule():
             parts = line.replace("#OFF#", "").split()
             out.append({"cron": " ".join(parts[:5]), "job": " ".join(parts[6:]), "on": not off})
     return out
+
+
+def set_schedule(what, turn_on):
+    """Switch one scheduled job (list / sync / orders) on or off; the cron line is kept, commented out."""
+    begin, end = "# >>> supplier scraper >>>", "# <<< supplier scraper <<<"
+    if what not in ("list", "sync", "orders"):
+        return False, "unknown job"
+    try:
+        old = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"cron not available: {e}"
+    if begin not in old:
+        return False, "no schedule installed yet (run 'main.py schedule' on the server)"
+    lines, inside, hit = [], False, False
+    for line in old.splitlines():
+        if line.strip() == begin:
+            inside = True
+        elif line.strip() == end:
+            inside = False
+        elif inside and f"run_job.sh {what} " in line + " ":
+            hit = True
+            bare = line[len("#OFF#"):].lstrip() if line.startswith("#OFF#") else line
+            line = bare if turn_on else f"#OFF# {bare}"
+        lines.append(line)
+    if not hit:
+        return False, f"'{what}' is not in the schedule"
+    r = subprocess.run(["crontab", "-"], input="\n".join(lines) + "\n", text=True, capture_output=True)
+    if r.returncode:
+        return False, (r.stderr or r.stdout).strip()
+    return True, f"'{what}' is now {'ON' if turn_on else 'OFF'}"

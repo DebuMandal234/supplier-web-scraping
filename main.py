@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-22 r58"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-22 r59"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -596,29 +596,9 @@ def _schedule_linux(args, here, logs):
     begin, end = "# >>> supplier scraper >>>", "# <<< supplier scraper <<<"
     old = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
     if args.off or args.on:                 # switch one scheduled job off / on (the line is kept, commented)
-        what, turn_on = (args.on, True) if args.on else (args.off, False)
-        if begin not in old:
-            log.error("No schedule installed yet - run 'main.py schedule' first")
-            return
-        lines, inside, hit = [], False, False
-        for line in old.splitlines():
-            if line.strip() == begin:
-                inside = True
-            elif line.strip() == end:
-                inside = False
-            elif inside and f"run_job.sh {what} " in line + " ":
-                hit = True
-                bare = line[len("#OFF#"):].lstrip() if line.startswith("#OFF#") else line
-                line = bare if turn_on else f"#OFF# {bare}"
-            lines.append(line)
-        if not hit:
-            log.error("'%s' is not in the schedule (scheduled jobs: list, sync, orders)", what)
-            return
-        r = subprocess.run(["crontab", "-"], input="\n".join(lines) + "\n", text=True, capture_output=True)
-        if r.returncode:
-            log.error("Could not change the cron jobs: %s", (r.stderr or r.stdout).strip())
-        else:
-            log.info("Scheduled job '%s' is now %s", what, "ON" if turn_on else "OFF")
+        from core import proc
+        ok, msg = proc.set_schedule(args.on or args.off, bool(args.on))
+        (log.info if ok else log.error)("Schedule: %s", msg)
         return
     lh, lm = args.list_time.split(":")
     sh, sm = args.sync_time.split(":")

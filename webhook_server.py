@@ -85,12 +85,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _ai_test(self, body):
         """POST /ai/rewrite-test - try the Claude description rewrite (nothing is saved or listed).
-        Protected by the header X-Test-Token = AI_TEST_TOKEN from .env, max AI_TEST_PER_HOUR calls an hour."""
-        token = os.getenv("AI_TEST_TOKEN", "").strip()
+        Protected: the header x-api-key must be the ANTHROPIC_API_KEY from .env (so strangers can't spend the
+        credits); max AI_TEST_PER_HOUR calls an hour."""
+        token = config.ANTHROPIC_API_KEY
         if not token:
-            return self._json(403, {"ok": False, "error": "AI_TEST_TOKEN is not set in .env - test endpoint off"})
-        if not hmac.compare_digest(self.headers.get("X-Test-Token") or "", token):
-            return self._json(401, {"ok": False, "error": "wrong or missing X-Test-Token header"})
+            return self._json(500, {"ok": False, "error": "ANTHROPIC_API_KEY is not in .env"})
+        if not hmac.compare_digest((self.headers.get("x-api-key") or "").strip(), token):
+            return self._json(401, {"ok": False, "error": "header x-api-key missing or not the key in .env"})
         now = time.time()
         _ai_calls[:] = [t for t in _ai_calls if now - t < 3600]
         if len(_ai_calls) >= int(os.getenv("AI_TEST_PER_HOUR", "30") or 30):

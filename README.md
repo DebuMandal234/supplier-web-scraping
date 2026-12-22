@@ -278,9 +278,9 @@ product page: supplier / trade / wholesale wording removed, every product fact k
 * Add another supplier: `AI_REWRITE_SUPPLIERS=flair,beehive` (or `all`).
 * Test without changing anything: `main.py rewrite-preview flair [--sku SKU]` prints before / after.
 * Cost: about 1p per product with Sonnet 5.5.
-* Test from Postman: `POST https://ggatebeds.io/ai/rewrite-test` with header `X-Test-Token: <AI_TEST_TOKEN from
-  .env>` and JSON `{"title": "...", "description": "..."}` -> rewritten HTML + meta (nothing saved, max 30 calls
-  an hour). Off while `AI_TEST_TOKEN` is empty. After changing `.env`: `systemctl restart supplier-webhook`.
+* Test from Postman: `POST https://ggatebeds.io/ai/rewrite-test` with header `x-api-key: <the ANTHROPIC_API_KEY
+  from .env>` and JSON `{"title": "...", "description": "..."}` -> rewritten HTML + meta (nothing saved, max 30
+  calls an hour). After changing `.env`: `systemctl restart supplier-webhook`.
 
 ## Orders and Shopify webhooks (Stage 3 + 4)
 

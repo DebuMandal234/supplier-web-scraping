@@ -407,6 +407,8 @@ def _reason(failed):
     t = str(failed)
     if "login did not complete" in t or "login form" in t:
         return "LOGIN FAILED - check the supplier login (Suppliers > Change login)"
+    if "could not be read" in t:
+        return "PRODUCTS COULD NOT BE READ - the supplier site blocked or changed"
     return "FAILED: " + t[:200]
 
 
@@ -460,6 +462,7 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
                 if bad_in_row >= 8:
                     log.error("[%s] 8 products in a row could not be read - the site changed or the login "
                               "stopped working. Stopping this supplier; nothing else is changed.", name)
+                    failed = "products could not be read"
                     break
                 continue
             bad_in_row = 0

@@ -194,10 +194,10 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
         stopped = True
     except ShopifyError as e:
         log.error("[%s] Shopify problem - stopping this supplier: %s", name, e)
-        failed = True
+        failed = str(e)
     except Exception as e:
         log.error("[%s] failed: %s", name, e)
-        failed = True
+        failed = str(e)
     finally:
         try:
             driver.quit()
@@ -215,7 +215,7 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
         log.info("[%s] STEP 1 DONE: %d new products this run; %d of %d products in the tab are in Shopify",
                  name, new, listed, sheet.count)
         run.finish("stopped" if stopped else "failed" if failed else "finished",
-                   f"{new} new products, {linked} linked; {listed} of {sheet.count} in Shopify")
+                   _reason(failed) or f"{new} new products, {linked} linked; {listed} of {sheet.count} in Shopify")
         if new and config.SHOPIFY_PHOTO_CHECK_SECONDS > 0:
             # Shopify downloads the photos in the background; some downloads fail ("Media processing failed").
             # Wait a little, then re-add failed photos of the products listed today.
@@ -400,6 +400,16 @@ def zero_stock(name, shop, pid):
     return len(items)
 
 
+def _reason(failed):
+    """Short, plain reason for the admin panel when a run failed."""
+    if not failed or failed is True:
+        return ""
+    t = str(failed)
+    if "login did not complete" in t or "login form" in t:
+        return "LOGIN FAILED - check the supplier login (Suppliers > Change login)"
+    return "FAILED: " + t[:200]
+
+
 def run_sync(name, scraper_cls, make_driver, shop, limit=None):
     """STEP 2 for one supplier: open every listed product by its link and update Shopify."""
     if not config.SHOPIFY_ALLOW_SYNC:
@@ -479,7 +489,7 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
         stopped = True
     except Exception as e:
         log.error("[%s] failed: %s", name, e)
-        failed = True
+        failed = str(e)
     finally:
         try:
             driver.quit()
@@ -489,7 +499,7 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
         log.info("[%s] STEP 2 DONE: %d checked, %d changed in Shopify, %d missing on supplier site, %d errors",
                  name, done, changed, missing, errors)
         run.finish("stopped" if stopped else "failed" if failed else "finished",
-                   f"{done} checked, {changed} changed, {missing} missing, {errors} errors")
+                   _reason(failed) or f"{done} checked, {changed} changed, {missing} missing, {errors} errors")
     return scraper, sheet
 
 

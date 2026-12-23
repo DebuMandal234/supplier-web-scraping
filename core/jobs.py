@@ -420,8 +420,10 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
         return None, None
     sheet = excel.SupplierSheet(name)
     todo = [(r, d) for r, d in sheet.rows() if str(d.get(SHOPIFY_ID_LABEL) or "").strip() and d.get(URL_LABEL)]
-    # oldest check first: a cycle that was stopped (or took more than a day) carries on where it stopped
-    todo.sort(key=lambda rd: str(rd[1].get(SYNC_LABEL) or ""))
+    # oldest check first: a cycle that was stopped (or took more than a day) carries on where it stopped.
+    # Products already missing on the supplier site go LAST, so they can't block the others every day.
+    todo.sort(key=lambda rd: (1 if str(rd[1].get(STATUS_LABEL) or "").startswith("missing") else 0,
+                              str(rd[1].get(SYNC_LABEL) or "")))
     if limit:
         todo = todo[:limit]
     if not todo:
@@ -448,8 +450,10 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
             p = scraper.read_product(url)
             if p is None:
                 missing += 1
-                bad_in_row += 1
                 runs = _missing_runs(d.get(STATUS_LABEL)) + 1
+                if runs == 1:              # only NEWLY missing products count for the "site down?" safety stop
+                    bad_in_row += 1
+                sheet.set(r, SYNC_LABEL, _now())    # checked now: goes to the back of the queue
                 note = f"missing on supplier site ({runs} runs) {_now()}"
                 if runs >= config.MISSING_RUNS_BEFORE_ZERO:
                     try:

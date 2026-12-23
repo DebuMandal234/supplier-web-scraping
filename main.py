@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-22 r60"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-23 r61"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):

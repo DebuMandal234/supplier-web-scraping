@@ -186,6 +186,9 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-23** – Admin panel: the browser's own "ggatebeds.io says" confirm boxes replaced by the panel's own
+  styled pop-ups (blue for start/save, red for stop).
+
 - **2026-12-22** – Admin panel made simpler and colourful: less text everywhere, supplier logins never shown
   (only a "Change login" form with empty fields), coloured dashboard tiles and supplier cards.
 

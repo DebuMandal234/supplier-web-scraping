@@ -328,15 +328,18 @@ def api_start(body):
     job, s = body.get("job"), body.get("supplier") or ""
     if job == "orders":
         argv = ["orders"]
-    elif job in ("list", "sync") and s in config.SUPPLIERS:
+    elif job in ("list", "sync", "login") and s in config.SUPPLIERS:
         argv = [job, s]
     else:
         return {"ok": False, "error": "unknown job or supplier"}
     try:
-        proc.start(argv)
+        # started by a person: a login that needs a captcha / check waits up to 10 minutes for them
+        proc.start(argv, env={"HUMAN_LOGIN_WAIT": "600"})
     except RuntimeError as e:
         return {"ok": False, "error": str(e)}
     log.info("admin: started %s", " ".join(argv))
+    if job == "login":
+        return {"ok": True, "message": "Logging in… if a check appears, it opens here for you to solve."}
     return {"ok": True, "message": "Started. If another run of the same kind is busy, it starts after that one."}
 
 
@@ -398,6 +401,34 @@ def handle(h, path, body):
         return True
     if ep == "me":
         _send(h, 200, {"ok": True, "user": config.ADMIN_USERNAME})
+        return True
+    if ep.startswith("live"):                     # a supplier login waiting for a person (captcha / check)
+        from core import live
+        parts = ep.split("/")
+        if ep == "live" and h.command == "GET":
+            _send(h, 200, {"waiting": live.all_states()})
+        elif len(parts) == 3 and parts[1] in config.SUPPLIERS and parts[2] == "screen" and h.command == "GET":
+            try:
+                with open(live.screen_path(parts[1]), "rb") as f:
+                    data = f.read()
+            except OSError:
+                _send(h, 404, {"error": "no screen"})
+                return True
+            h.send_response(200)
+            h.send_header("Content-Type", "image/png" if data[:4] == b"\x89PNG" else "image/jpeg")
+            h.send_header("Content-Length", str(len(data)))
+            h.send_header("Cache-Control", "no-store")
+            h.end_headers()
+            h.wfile.write(data)
+        elif len(parts) == 3 and parts[1] in config.SUPPLIERS and parts[2] == "cmd" and h.command == "POST":
+            t = data.get("type")
+            cmd = ({"type": "click", "x": float(data.get("x") or 0), "y": float(data.get("y") or 0)} if t == "click"
+                   else {"type": "text", "text": str(data.get("text") or "")[:200]} if t == "text"
+                   else {"type": "key", "key": str(data.get("key") or "")} if t == "key" else None)
+            ok = bool(cmd) and live.send(parts[1], cmd)
+            _send(h, 200, {"ok": ok})
+        else:
+            _send(h, 404, {"error": "not found"})
         return True
 
     q = parse_qs(urlparse(h.path).query)

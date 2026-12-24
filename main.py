@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-23 r61"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-24 r62"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -482,6 +482,27 @@ def cmd_rewrite_preview(args):
     log.info("----- AFTER -----\n%s\n----- META -----\n%s", h, meta)
 
 
+def cmd_login(args):
+    """Log in to the supplier site(s) only - the session is kept for the next runs. If the site asks for a
+    captcha / check, a person solves it in the admin panel (Suppliers)."""
+    from core import control, jobs
+    for name in suppliers_from(args.supplier):
+        run = control.Run("login", name)
+        driver = make_driver(config.HEADLESS, profile_name=name)
+        try:
+            get_scraper_class(name)(driver).login()
+            log.info("[%s] login OK - the session is kept for the next runs", name)
+            run.finish("finished", "logged in")
+        except Exception as e:
+            log.error("[%s] login failed: %s", name, e)
+            run.finish("failed", jobs._reason(str(e)) or str(e)[:200])
+        finally:
+            try:
+                driver.quit()
+            except Exception:
+                pass
+
+
 def cmd_orders(args):
     """STAGE 3: Shopify orders of the last N days -> table `orders` (new ones saved, changed ones updated)."""
     if not _need_mysql():
@@ -814,6 +835,10 @@ def main():
     s = sub.add_parser("export-excel", help="MySQL: write the database into an Excel file")
     s.add_argument("file", nargs="?", help="output file (default: 'Supplier Data - export <date>.xlsx')")
     s.set_defaults(fn=cmd_export_excel)
+
+    s = sub.add_parser("login", help="log in to supplier site(s) only; the session is kept for the next runs")
+    s.add_argument("supplier", nargs="+", choices=choices)
+    s.set_defaults(fn=cmd_login)
 
     s = sub.add_parser("rewrite-preview", help="show the AI-rewritten description of one product (changes nothing)")
     s.add_argument("supplier", choices=config.SUPPLIERS)

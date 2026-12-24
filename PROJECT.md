@@ -186,6 +186,13 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-24 (r62)** – Beehive's portal now shows an hCaptcha picture puzzle at login (seen in
+  data/debug/beehive_login_failed.png), so the daily update failed since 18 Dec. Owner wants scraping only (no
+  API) and two buttons per supplier: **Log in** (login only; a person solves the check if asked) and **Update
+  price & stock**. Built: lasting browser session per supplier (data/profiles), live view of the server browser in
+  the admin panel when a login needs a person (click/typing passed through), new `main.py login <supplier>`.
+  The program never solves captchas itself.
+
 - **2026-12-23 (r61)** – Bug: Birlea and Flair daily updates checked 0 products for days. Products that are gone
   from the supplier site were never marked as checked, so "oldest first" put the same 8 at the front every day,
   they failed, and the safety stop ("8 in a row") ended the run. Fix: missing products go to the back of the

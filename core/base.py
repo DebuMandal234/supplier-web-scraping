@@ -250,6 +250,11 @@ class BaseScraper:
                     pw_el = self._visible(pw_css)
                     if pw_el:
                         break
+        if not pw_el and self._captcha_visible():
+            self._human_help("The supplier's website shows a check before the login page.")
+            if self.is_logged_in() is True:
+                return
+            pw_el = self._visible(pw_css)
         if not pw_el:
             self.dump_debug("login_no_form")
             raise RuntimeError(f"[{self.name}] could not find the login form. See the data/debug folder.")
@@ -268,9 +273,9 @@ class BaseScraper:
         else:
             pw_el.send_keys(Keys.RETURN)
 
-        # Wait for the password box to disappear (= logged in). With a visible browser you get up to
-        # 2 minutes to solve a captcha / 2FA by hand. A clear "incorrect password" message stops it at once.
-        limit = 15 if config.HEADLESS else 120
+        # Wait for the password box to disappear (= logged in). A clear "incorrect password" message stops it at
+        # once. If the site asks for a captcha / check, a person can solve it in the admin panel (_human_help).
+        limit = 15
         t0 = time.time()
         clicked = False
         while time.time() - t0 < limit:
@@ -297,11 +302,55 @@ class BaseScraper:
                         self._click_submit_after(pw_el)
                 except WebDriverException:
                     pass  # page already reloaded = the form was submitted
+        self._human_help("The supplier's website wants a person to finish the login (captcha / check).")
+
+    def _captcha_visible(self):
+        try:
+            return bool(self.driver.execute_script(
+                "return [...document.querySelectorAll('iframe')].some(f=>/hcaptcha|recaptcha|challenges\\.cloudflare|"
+                "turnstile/i.test(f.src||'') && f.getBoundingClientRect().height>100 && "
+                "getComputedStyle(f).visibility!=='hidden')"))
+        except WebDriverException:
+            return False
+
+    def _done_logging_in(self):
+        state = self.is_logged_in()
+        if state is not None:
+            return state
+        return not self._visible("input[type=password]") and not self._captcha_visible()
+
+    def _human_help(self, message):
+        """The login needs a person: show the browser in the admin panel (Suppliers) and wait for them.
+        The session is kept afterwards (data/profiles), so this is needed only now and then."""
+        from core import live
+        wait = config.HUMAN_LOGIN_WAIT
+        log.warning("[%s] the login needs a person (captcha / check) - waiting up to %d s for help in the admin "
+                    "panel (Suppliers > %s)", self.name, wait, self.name)
+        sess = live.Session(self.name, self.driver, message)
+        try:
+            t0 = time.time()
+            while time.time() - t0 < wait:
+                time.sleep(1)
+                sess.tick()
+                if self._done_logging_in():
+                    log.info("[%s] logged in (with help from the admin panel)", self.name)
+                    self.pause()
+                    return
+        finally:
+            sess.close()
         self.dump_debug("login_failed")
-        raise RuntimeError(f"[{self.name}] login did not complete (wrong credentials, captcha or 2FA?)")
+        raise RuntimeError(f"[{self.name}] login needs a person (captcha) - press 'Log in' on the supplier card "
+                           f"in the admin panel")
 
     def is_logged_in(self):
         """Site-specific check: True / False, or None = unknown (then the password-box test is used)."""
+        try:
+            if self.driver.execute_script(
+                    "return [...document.querySelectorAll('a,button')].some(e=>e.offsetParent!==null && "
+                    "/^\\s*(log ?out|sign ?out)\\s*$/i.test(e.textContent||''))"):
+                return True
+        except WebDriverException:
+            pass
         return None
 
     def is_logged_out(self):

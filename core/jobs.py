@@ -142,7 +142,8 @@ def run_list(name, scraper_cls, make_driver, shop, limit=None):
     upload_waiting(name, sheet, shop)
 
     run = control.Run("list", name)
-    driver = make_driver(config.HEADLESS, block_images=getattr(scraper_cls, "block_images", False))
+    driver = make_driver(config.HEADLESS, block_images=getattr(scraper_cls, "block_images", False),
+                         profile_name=name)
     scraper, pending, new, linked = None, [], 0, 0
     stopped = failed = False
     try:
@@ -405,6 +406,8 @@ def _reason(failed):
     if not failed or failed is True:
         return ""
     t = str(failed)
+    if "needs a person" in t:
+        return "LOGIN NEEDED - press 'Log in' on the supplier card and solve the check"
     if "login did not complete" in t or "login form" in t:
         return "LOGIN FAILED - check the supplier login (Suppliers > Change login)"
     if "could not be read" in t:
@@ -433,7 +436,8 @@ def run_sync(name, scraper_cls, make_driver, shop, limit=None):
     log.info("[%s] STEP 2: checking price + stock of %d listed products (direct links, no browsing)",
              name, len(todo))
     run = control.Run("sync", name)
-    driver = make_driver(config.HEADLESS, block_images=getattr(scraper_cls, "block_images", False))
+    driver = make_driver(config.HEADLESS, block_images=getattr(scraper_cls, "block_images", False),
+                         profile_name=name)
     scraper = None
     done = changed = missing = errors = bad_in_row = 0
     stopped = failed = False

@@ -19,7 +19,8 @@ import config
 
 log = logging.getLogger("proc")
 RUN_DIR = os.path.join(config.DATA_DIR, "run")
-JOBS = ("list", "sync", "orders", "upload", "fix-photos", "scrape", "variant-images", "fix-stock", "activate")
+JOBS = ("list", "sync", "orders", "login", "upload", "fix-photos", "scrape", "variant-images", "fix-stock",
+        "activate")
 
 
 def register(cmd, suppliers=()):
@@ -121,7 +122,7 @@ def stop(cmd, suppliers=()):
     return len(jobs)
 
 
-def start(argv):
+def start(argv, env=None):
     """Run `main.py <argv>` in the background through run_job.sh. Returns the log file name."""
     here = config.BASE_DIR
     job = os.path.join(here, "run_job.sh")
@@ -129,6 +130,7 @@ def start(argv):
         raise RuntimeError("'start' works on the Linux server only - on the PC just run the command")
     os.chmod(job, 0o755)
     subprocess.Popen(["bash", job] + list(argv), cwd=here, start_new_session=True,
+                     env=dict(os.environ, **(env or {})),
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return os.path.join("data", "logs")
 

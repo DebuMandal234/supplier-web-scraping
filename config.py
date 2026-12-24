@@ -133,3 +133,9 @@ ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 # store name in Shopify admin links: https://admin.shopify.com/store/<this>/products/<product id>
 SHOPIFY_ADMIN_STORE = os.getenv("SHOPIFY_ADMIN_STORE", "efurnituredirect").strip()
+
+# ---- supplier logins: keep each supplier's browser session between runs (data/profiles/<supplier>), and how long
+# a login waits for a person to solve a captcha / check in the admin panel (seconds). Runs started from the
+# panel wait longer (HUMAN_LOGIN_WAIT is set by the panel).
+KEEP_SESSIONS = os.getenv("KEEP_SESSIONS", "true").lower() != "false"
+HUMAN_LOGIN_WAIT = int(os.getenv("HUMAN_LOGIN_WAIT", "120") or 120)

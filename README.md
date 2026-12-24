@@ -48,7 +48,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r61**.
+Every start prints `Supplier scraper version ...` – it should say **r62**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -273,6 +273,11 @@ everyone out). Served by the webhook service (`webhook_server.py` + `core/admin.
 * **Dashboard**: what is running now (supplier, products checked, current product, Stop button), totals per
   supplier, last weekly listing / price update per supplier, the schedule with an on/off switch per job
   (weekly listing, daily price + stock, orders) – same as `main.py schedule --off/--on`.
+* **Log in** button per supplier: logs in only. Each supplier keeps its browser session on the server
+  (`data/profiles/<supplier>`, `KEEP_SESSIONS=true`), so the daily runs reuse it. If the supplier's website shows a
+  captcha / check, the panel opens the server browser live (screen every second) and the admin solves it by
+  clicking in the picture; afterwards the session is kept. Started from the panel a login waits up to 10 min,
+  scheduled runs `HUMAN_LOGIN_WAIT` (120 s), then show "LOGIN NEEDED" in red.
 * **Suppliers**: per supplier switches *Weekly new products*, *Daily price + stock*, *AI description*; buttons
   *Find new products now*, *Update prices now*, *Stop*; the supplier login (saved encrypted in the database,
   used instead of `.env`).

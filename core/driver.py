@@ -52,7 +52,27 @@ def _virtual_screen():
     raise RuntimeError("could not start the virtual screen (Xvfb)")
 
 
-def make_driver(headless: bool = False, block_images: bool = False):
+def _profile_in_use(path):
+    """Chrome marks a profile in use with the SingletonLock link 'host-pid'."""
+    lock = os.path.join(path, "SingletonLock")
+    try:
+        target = os.readlink(lock)
+    except OSError:
+        return False
+    try:
+        pid = int(target.rsplit("-", 1)[-1])
+        os.kill(pid, 0)
+        return True
+    except (ValueError, OSError):
+        for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):    # stale lock of a crash
+            try:
+                os.remove(os.path.join(path, name))
+            except OSError:
+                pass
+        return False
+
+
+def make_driver(headless: bool = False, block_images: bool = False, profile_name: str = ""):
     """Chrome driver. Selenium 4.6+ downloads the matching chromedriver automatically.
     block_images: the browser does not load photos (the scraper reads the photo links from the page anyway) -
     used for Flair, whose server blocks visitors that download many photos in a short time.
@@ -62,7 +82,18 @@ def make_driver(headless: bool = False, block_images: bool = False):
     import config
     if not headless and config.VIRTUAL_DISPLAY:
         _virtual_screen()
-    profile = tempfile.mkdtemp(prefix=PROFILE_PREFIX)
+    keep = False
+    if profile_name and config.KEEP_SESSIONS:
+        # one lasting browser profile per supplier: the login (cookies) is kept between runs, so a supplier
+        # that asks for a captcha needs it only now and then (data/profiles/<supplier>)
+        profile = os.path.join(config.DATA_DIR, "profiles", profile_name)
+        os.makedirs(profile, exist_ok=True)
+        if _profile_in_use(profile):       # e.g. listing and price update of one supplier at the same time
+            profile = tempfile.mkdtemp(prefix=PROFILE_PREFIX)
+        else:
+            keep = True
+    else:
+        profile = tempfile.mkdtemp(prefix=PROFILE_PREFIX)
     opts = Options()
     if block_images:
         opts.add_experimental_option("prefs", {"profile.managed_default_content_settings.images": 2})
@@ -82,7 +113,8 @@ def make_driver(headless: bool = False, block_images: bool = False):
     try:
         driver = webdriver.Chrome(options=opts)
     except Exception:
-        shutil.rmtree(profile, ignore_errors=True)
+        if not keep:
+            shutil.rmtree(profile, ignore_errors=True)
         raise
     driver.set_page_load_timeout(60)
 
@@ -92,6 +124,8 @@ def make_driver(headless: bool = False, block_images: bool = False):
         try:
             quit_browser()
         finally:
+            if keep:               # lasting supplier profile: keep the login, only the cache is limited
+                return
             for _ in range(5):                # Chrome may need a moment to release its files
                 shutil.rmtree(profile, ignore_errors=True)
                 if not os.path.exists(profile):

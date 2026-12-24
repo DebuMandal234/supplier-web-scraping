@@ -45,7 +45,7 @@ esac
   ps -eo pid=,ppid=,etimes=,args= | awk '$2 == 1 && $3 > 3600 && /chromedriver|scraper-chrome-/ {print $1}' \
     | xargs -r kill 2>/dev/null
   echo "===== $(date) : $* =====" >> "$LOG"
-  if ! "$PY" main.py "$@" >> "$LOG" 2>&1; then
+  if ! "$PY" main.py "$@" >> "$LOG" 2>&1 && [ "$JOB" != "login" ]; then
     echo "===== $(date) : finished with errors - retrying in 20 minutes =====" >> "$LOG"
     sleep 1200
     "$PY" main.py "$@" >> "$LOG" 2>&1

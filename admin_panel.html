@@ -31,7 +31,15 @@
   .kpi.k3{background:linear-gradient(135deg,#f76707,#ffa94d)} .kpi.k4{background:linear-gradient(135deg,#ae3ec9,#da77f2)}
   .kpi.k5{background:linear-gradient(135deg,#1c7ed6,#4dabf7)}
   .sup{border-top:5px solid var(--sc,#4263eb);align-content:start}
-  .sup .row .btn{flex:1;padding:6px 8px;white-space:nowrap}
+  .sup .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .sup .row .btn{padding:7px 8px;white-space:nowrap}
+  .btn.signin{background:#fff4e6;border-color:#ffd8a8;color:#d9480f}
+  .banner{background:#fff4e6;border:1px solid #ffc078;color:#a63e00;border-radius:12px;padding:10px 14px;margin-bottom:14px;
+          display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .modal.live{max-width:980px;max-height:96vh;overflow:auto}
+  .live img{width:100%;border:1px solid var(--line);border-radius:10px;cursor:crosshair;display:block;background:#f1f3f5;min-height:200px}
+  .live .tools{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .live .tools input{flex:1;min-width:160px}
   .btn.go{background:#e6fcf5;border-color:#96f2d7;color:#087f5b} .btn.up{background:#e7f5ff;border-color:#a5d8ff;color:#1864ab}
   .btn.danger{background:#fff5f5}
   .kpi .n{font-size:24px;font-weight:650}
@@ -106,7 +114,7 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const NAMES = {beehive:"Beehive", birlea:"Birlea", julian_bowen:"Julian Bowen", flair:"Flair", gfw:"GFW"};
-const JOB = {list:"Weekly new products", sync:"Daily price + stock", orders:"Orders"};
+const JOB = {list:"Find new products", sync:"Price + stock update", orders:"Orders", login:"Log in"};
 let tab = "dashboard", timer = null, state = {products:{supplier:"flair", q:"", status:"", page:1}, ordersPage:1};
 
 function ask(title, text, okLabel, danger){
@@ -155,6 +163,7 @@ function shell(){
   $("#nav").onclick = e => { const k=e.target.dataset.t; if(k){ tab=k; render(); } };
   $("#out").onclick = async () => { await api("logout", {}); showLogin(); };
   render();
+  clearInterval(window._lp); window._lp = setInterval(pollLive, 3000); pollLive();
 }
 
 function render(){
@@ -162,6 +171,7 @@ function render(){
   clearInterval(timer);
   const f = {dashboard, suppliers, products, activity, orders, pricing}[tab];
   f(); if (tab==="dashboard") timer = setInterval(dashboard, 10000);
+  setTimeout(pollLive, 600);
 }
 
 function shopifyLink(store, id){ return id && store ? `<a href="https://admin.shopify.com/store/${esc(store)}/products/${esc(id)}" target="_blank" rel="noopener">${esc(id)}</a>` : esc(id||"–"); }
@@ -220,8 +230,11 @@ async function stopJob(job, s){
   try { const r = await api("jobs/stop", {job, supplier:s}); toast(r.message||"Stopping…"); } catch(e){ toast(e.message); }
 }
 async function startJob(job, s){
-  const what = job==="orders" ? "Check new orders?" : `${job==="list"?"Find new products":"Update prices"} for ${NAMES[s]||s}?`;
-  if (!await ask(what, job==="orders" ? "" : "It starts in the background.", job==="orders" ? "Check" : "Start")) return;
+  const what = job==="orders" ? "Check new orders?" : `${JOB[job]} for ${NAMES[s]||s}?`;
+  const note = job==="login" ? "If the website shows a check (captcha), it opens here for you to solve." :
+               job==="orders" ? "" : "It starts in the background.";
+  if (!await ask(what, note, job==="orders" ? "Check" : "Start")) return;
+  if (job==="login" || job==="sync" || job==="list") watchFor = s;
   try { const r = await api("jobs/start", {job, supplier:s}); toast(r.message||"Started"); } catch(e){ toast(e.message); }
 }
 
@@ -235,8 +248,9 @@ async function suppliers(){
       <div class="switch"><b>Daily price + stock</b>${tg(s.supplier,"sync_enabled",s.sync_enabled)}</div>
       <div class="switch"><b>AI description</b>${tg(s.supplier,"ai_rewrite",s.ai_rewrite)}</div>
       <div class="row" style="border-top:1px solid var(--line);padding-top:10px">
+        ${s.needs_login?`<button class="btn signin" data-start="login:${s.supplier}">Log in</button>`:""}
+        <button class="btn up" data-start="sync:${s.supplier}">Update price &amp; stock</button>
         <button class="btn go" data-start="list:${s.supplier}">Find new</button>
-        <button class="btn up" data-start="sync:${s.supplier}">Update prices</button>
         <button class="btn danger" data-stopall="${s.supplier}">Stop</button></div>
       ${s.needs_login?`<details style="border-top:1px solid var(--line);padding-top:8px"><summary><b>Change login</b></summary>
         <form class="cred" data-s="${s.supplier}" style="display:grid;gap:8px;margin-top:8px">
@@ -308,6 +322,49 @@ async function orders(){
       <span>Page ${d.page} of ${d.pages}</span><button class="btn" id="on" ${d.page>=d.pages?"disabled":""}>Next ›</button></div>`;
   $("#fo").onclick = () => startJob("orders", "");
   $("#op").onclick = () => { state.ordersPage--; orders(); }; $("#on").onclick = () => { state.ordersPage++; orders(); };
+}
+
+let watchFor = null, liveOpen = null, liveTimer = null, liveState = {};
+async function pollLive(){
+  let r; try { r = await api("live"); } catch(e){ return; }
+  liveState = r.waiting || {};
+  const ids = Object.keys(liveState);
+  let b = $("#livebanner");
+  if (!ids.length){ if (b) b.remove(); if (liveOpen) closeLive(true); return; }
+  if (!b && $("#main")){ b = document.createElement("div"); b.id="livebanner"; b.className="banner"; $("#main").prepend(b); }
+  if (b) b.innerHTML = ids.map(s=>`<span><b>${esc(NAMES[s]||s)}</b> needs you to finish the login.</span>
+     <button class="btn signin" data-live="${s}">Open</button>`).join("");
+  if (b) b.querySelectorAll("[data-live]").forEach(x => x.onclick = () => openLive(x.dataset.live));
+  if (watchFor && liveState[watchFor] && !liveOpen) { openLive(watchFor); watchFor = null; }
+}
+function openLive(s){
+  if (liveOpen) return; liveOpen = s;
+  const bg = document.createElement("div"); bg.className = "modal-bg"; bg.id = "livebg";
+  bg.innerHTML = `<div class="modal live"><h3>Finish the ${esc(NAMES[s]||s)} login</h3>
+    <p>Click in the picture exactly as on the website. It updates every second.</p>
+    <img id="liveimg" alt="Supplier website" style="margin-top:12px">
+    <div class="tools"><input id="livetext" placeholder="Type here if the website asks for text or a code">
+      <button class="btn" id="livesend">Send text</button><button class="btn" id="liveenter">Enter</button>
+      <button class="btn" id="liveclose">Close</button></div></div>`;
+  document.body.appendChild(bg);
+  const img = $("#liveimg");
+  const refresh = () => { img.src = `/admin/api/live/${s}/screen?t=${Date.now()}`; };
+  refresh(); liveTimer = setInterval(() => { if (!liveState[s]) return; refresh(); }, 1000);
+  img.onclick = async e => {
+    const r = img.getBoundingClientRect(), st = liveState[s] || {};
+    const w = st.width || img.naturalWidth, h = st.height || img.naturalHeight;
+    const x = (e.clientX - r.left) / r.width * w, y = (e.clientY - r.top) / r.height * h;
+    try { await api(`live/${s}/cmd`, {type:"click", x, y}); } catch(err){}
+  };
+  $("#livesend").onclick = async () => { const t=$("#livetext").value; if(!t) return;
+    await api(`live/${s}/cmd`, {type:"text", text:t}).catch(()=>{}); $("#livetext").value=""; };
+  $("#liveenter").onclick = () => api(`live/${s}/cmd`, {type:"key", key:"Enter"}).catch(()=>{});
+  $("#liveclose").onclick = () => closeLive(false);
+}
+function closeLive(finished){
+  clearInterval(liveTimer); const bg=$("#livebg"); if (bg) bg.remove();
+  if (finished && liveOpen) toast(`${NAMES[liveOpen]||liveOpen}: login finished`);
+  liveOpen = null;
 }
 
 let pricingData = null;

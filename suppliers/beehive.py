@@ -88,6 +88,20 @@ class BeehiveScraper(BaseScraper):
         self._catalog = None
         self._api = None
 
+    def is_logged_in(self):
+        """Shopify store: a logged-in customer has an ID in the page data (__st.cid / ShopifyAnalytics)."""
+        try:
+            if "beehivefurniture" not in self.driver.current_url:
+                return None
+            cid = self.driver.execute_script(
+                "try{return (window.__st&&__st.cid)||(window.ShopifyAnalytics&&ShopifyAnalytics.meta&&"
+                "ShopifyAnalytics.meta.page&&ShopifyAnalytics.meta.page.customerId)||null}catch(e){return null}")
+            if cid:
+                return True
+        except WebDriverException:
+            return None
+        return None
+
     # ------------------------------------------------------------------ data sources
     def _fetch_json(self, path):
         try:

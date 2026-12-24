@@ -122,7 +122,14 @@ class Session:
                                          "clickCount": 1})
                         self.driver.execute_cdp_cmd("Input.dispatchMouseEvent", args)
                         time.sleep(0.05)
-                    log.info("[%s] admin panel click at %d,%d", self.supplier, x, y)
+                    try:
+                        hit = self.driver.execute_script(
+                            "const e=document.elementFromPoint(arguments[0],arguments[1]);"
+                            "return e ? (e.tagName+' '+(e.src||e.id||e.className||'')).slice(0,120) : 'nothing'", x, y)
+                    except Exception:
+                        hit = "?"
+                    log.info("[%s] admin panel click at %d,%d on %s (window %s)", self.supplier, x, y, hit,
+                             self.driver.execute_script("return [innerWidth, innerHeight, devicePixelRatio]"))
                 elif c.get("type") == "text":
                     self.driver.execute_cdp_cmd("Input.insertText", {"text": str(c.get("text") or "")[:200]})
                 elif c.get("type") == "key" and c.get("key") in ("Enter", "Tab", "Backspace"):

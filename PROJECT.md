@@ -186,6 +186,9 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-24 (r63)** – Fix: r62 added a second `login` command next to the old test command, so main.py
+  refused to start ("conflicting subparser: login") – every job failed until this fix. Old test command removed.
+
 - **2026-12-24 (r62)** – Beehive's portal now shows an hCaptcha picture puzzle at login (seen in
   data/debug/beehive_login_failed.png), so the daily update failed since 18 Dec. Owner wants scraping only (no
   API) and two buttons per supplier: **Log in** (login only; a person solves the check if asked) and **Update

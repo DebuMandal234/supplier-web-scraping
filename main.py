@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-24 r62"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-24 r63"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -108,20 +108,6 @@ def write_report(name, scraper, total):
         f.write("\n".join(lines))
     log.info("[%s] pages=%d listing=%d sitemap=%d new=%d failed=%d total=%d", name, s["pages"],
              s["listing_pages"], s["sitemap_urls"], s["products"], len(s["failed"]), total)
-
-
-def cmd_login(args):
-    log.info("Supplier scraper version %s", VERSION)
-    driver = make_driver(config.HEADLESS)
-    try:
-        scraper = get_scraper_class(args.supplier)(driver)
-        scraper.login()
-        scraper.dump_debug("after_login")
-        log.info("Login OK. Screenshot saved in %s", os.path.join(config.DATA_DIR, "debug"))
-    except Exception as e:
-        log.error("%s", e)
-    finally:
-        driver.quit()
 
 
 def cmd_probe(args):
@@ -762,10 +748,6 @@ def main():
     ap = argparse.ArgumentParser(description="Supplier scraper -> Excel -> Shopify")
     sub = ap.add_subparsers(dest="cmd", required=True)
     choices = config.SUPPLIERS + ["all"]
-
-    s = sub.add_parser("login", help="test the login only")
-    s.add_argument("supplier", choices=config.SUPPLIERS)
-    s.set_defaults(fn=cmd_login)
 
     s = sub.add_parser("probe", help="test ONE page: how is it read? (add --save to put it in Excel)")
     s.add_argument("supplier", choices=config.SUPPLIERS)

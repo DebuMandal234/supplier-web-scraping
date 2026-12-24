@@ -186,6 +186,10 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-24 (r64)** – Live login window: clicks seemed to do nothing. Clicks now show a red dot where clicked,
+  the window shows "N click(s) received" from the server, each click is logged ("admin panel click at x,y"), and
+  the click is sent with full mouse-button state.
+
 - **2026-12-24 (r63)** – Fix: r62 added a second `login` command next to the old test command, so main.py
   refused to start ("conflicting subparser: login") – every job failed until this fix. Old test command removed.
 

@@ -163,7 +163,7 @@ function shell(){
   $("#nav").onclick = e => { const k=e.target.dataset.t; if(k){ tab=k; render(); } };
   $("#out").onclick = async () => { await api("logout", {}); showLogin(); };
   render();
-  clearInterval(window._lp); window._lp = setInterval(pollLive, 3000); pollLive();
+  clearInterval(window._lp); window._lp = setInterval(pollLive, 2000); pollLive();
 }
 
 function render(){
@@ -341,20 +341,26 @@ function openLive(s){
   if (liveOpen) return; liveOpen = s;
   const bg = document.createElement("div"); bg.className = "modal-bg"; bg.id = "livebg";
   bg.innerHTML = `<div class="modal live"><h3>Finish the ${esc(NAMES[s]||s)} login</h3>
-    <p>Click in the picture exactly as on the website. It updates every second.</p>
-    <img id="liveimg" alt="Supplier website" style="margin-top:12px">
+    <p>Click in the picture exactly as on the website. It updates every second. <span id="livecount" class="muted"></span></p>
+    <div style="position:relative;margin-top:12px"><img id="liveimg" alt="Supplier website"><span id="livedot"
+      style="position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:rgba(224,49,49,.7);
+      border:2px solid #fff;display:none;pointer-events:none"></span></div>
     <div class="tools"><input id="livetext" placeholder="Type here if the website asks for text or a code">
       <button class="btn" id="livesend">Send text</button><button class="btn" id="liveenter">Enter</button>
       <button class="btn" id="liveclose">Close</button></div></div>`;
   document.body.appendChild(bg);
   const img = $("#liveimg");
   const refresh = () => { img.src = `/admin/api/live/${s}/screen?t=${Date.now()}`; };
-  refresh(); liveTimer = setInterval(() => { if (!liveState[s]) return; refresh(); }, 1000);
+  refresh(); liveTimer = setInterval(() => { if (!liveState[s]) return; refresh();
+    const st = liveState[s]; if (st && $("#livecount")) $("#livecount").textContent = st.applied ? `· ${st.applied} click(s) received` : ""; }, 1000);
   img.onclick = async e => {
     const r = img.getBoundingClientRect(), st = liveState[s] || {};
     const w = st.width || img.naturalWidth, h = st.height || img.naturalHeight;
     const x = (e.clientX - r.left) / r.width * w, y = (e.clientY - r.top) / r.height * h;
-    try { await api(`live/${s}/cmd`, {type:"click", x, y}); } catch(err){}
+    const dot = $("#livedot"); dot.style.left = (e.clientX - r.left)+"px"; dot.style.top = (e.clientY - r.top)+"px";
+    dot.style.display = "block"; setTimeout(() => dot.style.display = "none", 1200);
+    try { const res = await api(`live/${s}/cmd`, {type:"click", x, y}); if (!res.ok) toast("Click not sent – the login has ended"); }
+    catch(err){ toast(err.message); }
   };
   $("#livesend").onclick = async () => { const t=$("#livetext").value; if(!t) return;
     await api(`live/${s}/cmd`, {type:"text", text:t}).catch(()=>{}); $("#livetext").value=""; };

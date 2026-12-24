@@ -65,6 +65,7 @@ class Session:
     def __init__(self, supplier, driver, message):
         self.supplier, self.driver, self.message = supplier, driver, message
         self.since = _now()
+        self.applied = 0
         os.makedirs(DIR, exist_ok=True)
         for ext in ("cmd", "jpg"):
             try:
@@ -91,7 +92,7 @@ class Session:
             log.debug("live screenshot failed: %s", e)
             size = [0, 0]
         st = {"state": "waiting", "since": self.since, "updated": _now(), "message": self.message,
-              "width": size[0], "height": size[1]}
+              "width": size[0], "height": size[1], "applied": self.applied}
         with open(_p(self.supplier, "json") + ".tmp", "w", encoding="utf-8") as f:
             json.dump(st, f)
         os.replace(_p(self.supplier, "json") + ".tmp", _p(self.supplier, "json"))
@@ -115,8 +116,13 @@ class Session:
                 if c.get("type") == "click":
                     x, y = float(c["x"]), float(c["y"])
                     for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
-                        self.driver.execute_cdp_cmd("Input.dispatchMouseEvent", {
-                            "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+                        args = {"type": kind, "x": x, "y": y}
+                        if kind != "mouseMoved":
+                            args.update({"button": "left", "buttons": 1 if kind == "mousePressed" else 0,
+                                         "clickCount": 1})
+                        self.driver.execute_cdp_cmd("Input.dispatchMouseEvent", args)
+                        time.sleep(0.05)
+                    log.info("[%s] admin panel click at %d,%d", self.supplier, x, y)
                 elif c.get("type") == "text":
                     self.driver.execute_cdp_cmd("Input.insertText", {"text": str(c.get("text") or "")[:200]})
                 elif c.get("type") == "key" and c.get("key") in ("Enter", "Tab", "Backspace"):
@@ -126,8 +132,9 @@ class Session:
                         self.driver.execute_cdp_cmd("Input.dispatchKeyEvent", {
                             "type": kind, "key": k, "code": k, "windowsVirtualKeyCode": codes[k],
                             **({"text": "\r"} if k == "Enter" and kind == "keyDown" else {})})
+                self.applied += 1
             except Exception as e:
-                log.debug("live command failed: %s", e)
+                log.warning("[%s] admin panel input failed: %s", self.supplier, e)
 
     def close(self):
         for ext in ("json", "jpg", "cmd"):

@@ -186,6 +186,10 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-24 (r66)** – Live login test: clicks landed exactly on the hCaptcha frame but the puzzle ignored
+  browser-made click events. Clicks from the panel are now made with the server screen's real mouse pointer
+  (xdotool on the virtual screen, like a remote-desktop session). Needs `apt-get install -y xdotool`.
+
 - **2026-12-24 (r64)** – Live login window: clicks seemed to do nothing. Clicks now show a red dot where clicked,
   the window shows "N click(s) received" from the server, each click is logged ("admin panel click at x,y"), and
   the click is sent with full mouse-button state.

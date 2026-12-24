@@ -113,7 +113,9 @@ class Session:
         for line in lines:
             try:
                 c = json.loads(line)
-                if c.get("type") == "click":
+                if c.get("type") == "click" and self._os_click(float(c["x"]), float(c["y"])):
+                    pass
+                elif c.get("type") == "click":
                     x, y = float(c["x"]), float(c["y"])
                     for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
                         args = {"type": kind, "x": x, "y": y}
@@ -131,7 +133,13 @@ class Session:
                     log.info("[%s] admin panel click at %d,%d on %s (window %s)", self.supplier, x, y, hit,
                              self.driver.execute_script("return [innerWidth, innerHeight, devicePixelRatio]"))
                 elif c.get("type") == "text":
-                    self.driver.execute_cdp_cmd("Input.insertText", {"text": str(c.get("text") or "")[:200]})
+                    import shutil
+                    import subprocess
+                    t = str(c.get("text") or "")[:200]
+                    if os.environ.get("DISPLAY") and shutil.which("xdotool"):
+                        subprocess.run(["xdotool", "type", "--delay", "60", t], timeout=30)
+                    else:
+                        self.driver.execute_cdp_cmd("Input.insertText", {"text": t})
                 elif c.get("type") == "key" and c.get("key") in ("Enter", "Tab", "Backspace"):
                     k = c["key"]
                     codes = {"Enter": 13, "Tab": 9, "Backspace": 8}
@@ -142,6 +150,29 @@ class Session:
                 self.applied += 1
             except Exception as e:
                 log.warning("[%s] admin panel input failed: %s", self.supplier, e)
+
+    def _os_click(self, x, y):
+        """Click like a real mouse on the server's (virtual) screen, the way a remote-desktop session does:
+        xdotool moves the screen's mouse pointer and presses the button. Used when xdotool is installed
+        (apt-get install -y xdotool) and Chrome runs on a screen (VIRTUAL_DISPLAY=true); else browser events."""
+        import shutil
+        import subprocess
+        if not (os.environ.get("DISPLAY") and shutil.which("xdotool")):
+            return False
+        try:
+            sx, sy, ow, oh, iw, ih = self.driver.execute_script(
+                "return [screenX, screenY, outerWidth, outerHeight, innerWidth, innerHeight]")
+            left = sx + max(0, (ow - iw) // 2)
+            top = sy + max(0, oh - ih - max(0, (ow - iw) // 2))      # browser bar height
+            px, py = int(left + x), int(top + y)
+            subprocess.run(["xdotool", "mousemove", "--sync", str(px), str(py)], timeout=5, check=True)
+            time.sleep(0.15)
+            subprocess.run(["xdotool", "click", "1"], timeout=5, check=True)
+            log.info("[%s] admin panel click at %d,%d (screen %d,%d)", self.supplier, x, y, px, py)
+            return True
+        except Exception as e:
+            log.warning("[%s] screen click failed (%s) - using browser click", self.supplier, e)
+            return False
 
     def close(self):
         for ext in ("json", "jpg", "cmd"):

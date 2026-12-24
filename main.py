@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-24 r66"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-24 r67"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -77,13 +77,19 @@ def suppliers_from(arg):
     return config.SUPPLIERS if "all" in arg else list(dict.fromkeys(arg))
 
 
-def switched_on(job, arg):
-    """'all' = the suppliers switched ON for this job in the admin panel; named suppliers always run."""
+def switched_on(job, arg, retry=False):
+    """'all' = the suppliers switched ON for this job in the admin panel; named suppliers always run.
+    retry (the automatic second try 20 minutes later): only suppliers that did not finish OK today."""
     names = suppliers_from(arg)
     arg = [arg] if isinstance(arg, str) else arg
+    from core import control
+    if retry:
+        done = [n for n in names if control.finished_today(job, n)]
+        for n in done:
+            log.info("[%s] already finished OK today - not repeated in the retry", n)
+        names = [n for n in names if n not in done]
     if "all" not in arg:
         return names
-    from core import control
     field = "list_enabled" if job == "list" else "sync_enabled"
     on = [n for n in names if control.settings(n).get(field, 1)]
     for n in names:
@@ -235,7 +241,7 @@ def cmd_list(args):
     shop = _shop()
     if not shop:
         return
-    for name in switched_on("list", args.supplier):
+    for name in switched_on("list", args.supplier, getattr(args, "retry", False)):
         try:
             scraper, sheet = jobs.run_list(name, get_scraper_class(name), make_driver, shop, limit=args.limit)
         except PermissionError as e:
@@ -282,7 +288,7 @@ def cmd_sync(args):
     shop = _shop()
     if not shop:
         return
-    for name in switched_on("sync", args.supplier):
+    for name in switched_on("sync", args.supplier, getattr(args, "retry", False)):
         try:
             jobs.run_sync(name, get_scraper_class(name), make_driver, shop, limit=args.limit)
         except PermissionError as e:
@@ -764,11 +770,13 @@ def main():
     s = sub.add_parser("list", help="STEP 1: new products -> Excel -> Shopify (ACTIVE + Online Store, batches of 20)")
     s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")
     s.add_argument("--limit", type=int, default=None, help="stop after N new products (for testing)")
+    s.add_argument("--retry", action="store_true", help=argparse.SUPPRESS)
     s.set_defaults(fn=cmd_list)
 
     s = sub.add_parser("sync", help="STEP 2: price + stock of listed products -> Shopify")
     s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")
     s.add_argument("--limit", type=int, default=None, help="only the first N products (for testing)")
+    s.add_argument("--retry", action="store_true", help=argparse.SUPPRESS)
     s.set_defaults(fn=cmd_sync)
 
     s = sub.add_parser("upload", help="upload Excel rows that have no Shopify ID yet (no browsing)")

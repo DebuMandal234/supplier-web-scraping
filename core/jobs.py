@@ -406,6 +406,8 @@ def _reason(failed):
     if not failed or failed is True:
         return ""
     t = str(failed)
+    if "login paused" in t or "next automatic try" in t:
+        return "LOGIN PAUSED after a failed login - press 'Log in' on the supplier card"
     if "needs a person" in t:
         return "LOGIN NEEDED - press 'Log in' on the supplier card and solve the check"
     if "login did not complete" in t or "login form" in t:

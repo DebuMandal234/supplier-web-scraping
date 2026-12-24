@@ -186,6 +186,11 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-24 (r67)** – Owner: make sure the system doesn't make too many login attempts. Login guard:
+  automatic runs try a failed supplier login at most once per 20 h and pause after 3 failures in a row until a
+  person presses Log in; the 20-minute retry only repeats suppliers that didn't finish OK; panel-started runs
+  are never auto-retried. (Beehive's "Captcha failed": Beehive must allow the account/server, see chat.)
+
 - **2026-12-24 (r66)** – Live login test: clicks landed exactly on the hCaptcha frame but the puzzle ignored
   browser-made click events. Clicks from the panel are now made with the server screen's real mouse pointer
   (xdotool on the virtual screen, like a remote-desktop session). Needs `apt-get install -y xdotool`.

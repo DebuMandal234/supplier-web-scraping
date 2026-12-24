@@ -48,7 +48,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r66**.
+Every start prints `Supplier scraper version ...` – it should say **r67**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -293,6 +293,16 @@ Tables: `supplier_settings`, `supplier_credentials`, `job_runs`, `activity_log` 
 scheduled `list all` / `sync all` skip suppliers switched OFF; "Stop" ends that supplier's run after the current
 product. Security: signed HttpOnly/Secure cookie (12 h), 5 wrong logins = 15 min lock, changes only by the panel
 itself, passwords never logged or shown. Keys in `data/admin.key` and `data/session.key` (keep `data/`).
+
+## Login guard – no repeated login attempts
+
+* Every run logs in to a supplier **once**.
+* Automatic (scheduled) runs: after a failed login, the supplier's login is not tried again for
+  `LOGIN_RETRY_HOURS` (20); after `LOGIN_MAX_FAILS` (3) failures in a row it is paused until a person presses
+  **Log in** (or starts a run) in the admin panel and it works. The supplier site is not even opened meanwhile.
+* The automatic retry 20 minutes after a failed run only repeats suppliers that did not finish OK, and never
+  re-tries a login that just failed. Runs started from the panel are never retried automatically.
+* State: `data/login_state.json`.
 
 ## AI description rewrite (Claude API)
 

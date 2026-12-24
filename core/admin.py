@@ -334,7 +334,7 @@ def api_start(body):
         return {"ok": False, "error": "unknown job or supplier"}
     try:
         # started by a person: a login that needs a captcha / check waits up to 10 minutes for them
-        proc.start(argv, env={"HUMAN_LOGIN_WAIT": "600"})
+        proc.start(argv, env={"HUMAN_LOGIN_WAIT": "600", "MANUAL_RUN": "1"})
     except RuntimeError as e:
         return {"ok": False, "error": str(e)}
     log.info("admin: started %s", " ".join(argv))

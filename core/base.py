@@ -221,6 +221,20 @@ class BaseScraper:
         return False
 
     def login(self):
+        """Log in once per run. Automatic (scheduled) runs respect the login guard: after a failed login they
+        don't try again for LOGIN_RETRY_HOURS, and stop after LOGIN_MAX_FAILS failures in a row."""
+        from core import control
+        blocked = control.login_blocked(self.name)
+        if blocked:
+            raise RuntimeError(f"[{self.name}] {blocked} - not trying (the supplier site was not opened)")
+        try:
+            self._login()
+        except Exception as e:
+            control.login_result(self.name, False, e)
+            raise
+        control.login_result(self.name, True)
+
+    def _login(self):
         user, pw = config.credentials(self.name)
         if not user or not pw:
             raise RuntimeError(f"Missing {self.name.upper()}_USERNAME / _PASSWORD in .env")

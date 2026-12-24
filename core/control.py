@@ -307,3 +307,86 @@ def pricing_updated_at(db=None):
     d = _db(db)
     r = d.execute("SELECT MAX(updated_at) FROM pricing_settings").fetchone()
     return (r[0] or "") if r else ""
+
+
+# ---------------------------------------------------------------- login guard (no hammering supplier logins)
+# Automatic runs (cron) may try a supplier login at most once per LOGIN_RETRY_HOURS after a failed login, and
+# stop trying after LOGIN_MAX_FAILS failures in a row until a person presses "Log in" / starts a run in the panel
+# (or from the command line) and it works. File: data/login_state.json
+LOGIN_RETRY_HOURS = float(os.getenv("LOGIN_RETRY_HOURS", "20") or 20)
+LOGIN_MAX_FAILS = int(os.getenv("LOGIN_MAX_FAILS", "3") or 3)
+
+
+def _login_file():
+    return os.path.join(config.DATA_DIR, "login_state.json")
+
+
+def _login_state():
+    import json
+    try:
+        with open(_login_file(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_login_state(st):
+    import json
+    os.makedirs(config.DATA_DIR, exist_ok=True)
+    tmp = _login_file() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, indent=1)
+    os.replace(tmp, _login_file())
+
+
+def automatic_run():
+    return os.getenv("AUTO_RUN") == "1"
+
+
+def login_blocked(supplier):
+    """Reason text when an AUTOMATIC run must not try this supplier's login now, else ''."""
+    if not automatic_run():
+        return ""
+    st = _login_state().get(supplier) or {}
+    fails, last = int(st.get("fails") or 0), st.get("last_fail") or ""
+    if fails >= LOGIN_MAX_FAILS:
+        return (f"login paused after {fails} failed attempts in a row - press 'Log in' on the supplier card "
+                f"(last try {last})")
+    if fails and last:
+        try:
+            age = (datetime.now() - datetime.strptime(last, "%Y-%m-%d %H:%M:%S")).total_seconds() / 3600
+        except ValueError:
+            age = 999
+        if age < LOGIN_RETRY_HOURS:
+            return f"login failed {last} - next automatic try after {LOGIN_RETRY_HOURS:g} hours"
+    return ""
+
+
+def login_result(supplier, ok, reason=""):
+    try:
+        st = _login_state()
+        cur = st.get(supplier) or {}
+        if ok:
+            st[supplier] = {"fails": 0, "last_ok": _now()}
+        else:
+            st[supplier] = {"fails": int(cur.get("fails") or 0) + 1, "last_fail": _now(),
+                            "last_ok": cur.get("last_ok", ""), "reason": str(reason)[:200]}
+        _save_login_state(st)
+    except Exception as e:
+        log.debug("login state not saved: %s", e)
+
+
+def login_states():
+    return _login_state()
+
+
+@_safe(default=False)
+def finished_today(job, supplier):
+    """True when this job already finished OK for the supplier today (a retry then skips it)."""
+    d = _db()
+    if d is None:
+        return False
+    r = d.execute("SELECT COUNT(*) FROM job_runs WHERE job=%s AND supplier=%s AND status='finished' AND "
+                  "started_at>=%s", (job, supplier, datetime.now().strftime("%Y-%m-%d"))).fetchone()
+    d.commit()
+    return bool(r and r[0])

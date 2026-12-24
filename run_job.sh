@@ -12,6 +12,8 @@
 cd "$(dirname "$0")" || exit 1
 mkdir -p data/logs
 JOB="$1"
+# started by cron (not by a person in the admin panel): automatic run -> the login guard applies
+[ -z "$MANUAL_RUN" ] && export AUTO_RUN=1
 PY=".venv/bin/python"
 [ -x "$PY" ] || PY="python3"
 
@@ -45,10 +47,12 @@ esac
   ps -eo pid=,ppid=,etimes=,args= | awk '$2 == 1 && $3 > 3600 && /chromedriver|scraper-chrome-/ {print $1}' \
     | xargs -r kill 2>/dev/null
   echo "===== $(date) : $* =====" >> "$LOG"
-  if ! "$PY" main.py "$@" >> "$LOG" 2>&1 && [ "$JOB" != "login" ]; then
+  if ! "$PY" main.py "$@" >> "$LOG" 2>&1 && { [ "$JOB" = "list" ] || [ "$JOB" = "sync" ]; } \
+     && [ -z "$MANUAL_RUN" ]; then
     echo "===== $(date) : finished with errors - retrying in 20 minutes =====" >> "$LOG"
     sleep 1200
-    "$PY" main.py "$@" >> "$LOG" 2>&1
+    # only the suppliers that did not finish OK; suppliers whose login just failed are not tried again
+    "$PY" main.py "$@" --retry >> "$LOG" 2>&1
     echo "===== $(date) : retry finished (exit code $?) =====" >> "$LOG"
   else
     echo "===== $(date) : finished OK =====" >> "$LOG"

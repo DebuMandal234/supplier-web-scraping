@@ -186,6 +186,11 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-25 (r68)** – New-order notifications in the admin panel: bell icon with unread count; each new order
+  shows order details, customer/address and, per item, the supplier product it comes from (supplier, parent
+  product link, supplier SKU / variant / price / stock). Opened = read; Remove hides it. Created from the
+  orders/create webhook (seconds) and the 10-minute orders job (backup). Table `notifications`.
+
 - **2026-12-24 (r67)** – Owner: make sure the system doesn't make too many login attempts. Login guard:
   automatic runs try a failed supplier login at most once per 20 h and pause after 3 failures in a row until a
   person presses Log in; the 20-minute retry only repeats suppliers that didn't finish OK; panel-started runs

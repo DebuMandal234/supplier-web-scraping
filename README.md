@@ -48,7 +48,7 @@ python main.py start sync all             # start a job in the background (serve
 python main.py schedule --off orders      # switch a scheduled job off (--on orders switches it back on)
 ```
 Other: `scrape <supplier>` (Excel only, no Shopify), `login <supplier>`, `probe <supplier> <url>`, `cleanup`.
-Every start prints `Supplier scraper version ...` – it should say **r67**.
+Every start prints `Supplier scraper version ...` – it should say **r68**.
 
 - **Keep the Excel file closed while it runs.** If it is open, data goes to `Supplier Data - backup.xlsx` and is
   copied into the main file on the next run.
@@ -285,6 +285,10 @@ everyone out). Served by the webhook service (`webhook_server.py` + `core/admin.
   stock, status, AI text yes/no; search + filters.
 * **Price & stock log**: the last 100 changes sent to Shopify (old → new).
 * **Orders**: saved orders with items and which supplier each item comes from; *Fetch new orders now*.
+* **🔔 Notifications** (header): every new order -> one notification with the order, customer + address (when
+  Shopify allows), and per item the supplier product it comes from (supplier, link, supplier SKU / variant /
+  price / stock). Created within seconds from the `orders/create` webhook, with the 10-minute orders job as
+  backup (never twice). Opening one marks it read; **Remove** hides it. Table `notifications`.
 * **Pricing**: VAT %, profit margin %, margin on total / supplier price, round to …9.99, delivery charges (big,
   medium, small, weight steps), with a "Try it" calculator. Saved in the table `pricing_settings` and used
   instead of the `.env` values: new listings at once, all listed products at the next daily price update.

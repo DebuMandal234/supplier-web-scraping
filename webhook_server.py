@@ -66,6 +66,12 @@ def save_webhook(headers, body, db=None):
                     headers.get("X-Shopify-Triggered-At") or "", 1, json.dumps(keep),
                     body.decode("utf-8", "replace")))
         db.commit()
+        if (headers.get("X-Shopify-Topic") or "") == "orders/create":     # new order -> admin notification now
+            try:
+                from core import notify
+                notify.safe_create(db, notify.order_from_webhook(json.loads(body or b"{}")))
+            except ValueError:
+                pass
         return True
     finally:
         if own:

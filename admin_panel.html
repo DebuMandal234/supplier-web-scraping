@@ -87,6 +87,18 @@
   .modal .acts .btn{min-width:90px;padding:8px 14px}
   .modal.danger .btn.pri{background:#e03131;border-color:#e03131}
   @keyframes fade{from{opacity:0}} @keyframes pop{from{transform:scale(.95);opacity:0}}
+  .bell{position:relative;background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:8px;
+        width:38px;height:34px;cursor:pointer;font-size:17px;line-height:1}
+  .bell .cnt{position:absolute;top:-7px;right:-7px;background:#fa5252;color:#fff;border-radius:10px;font-size:11px;
+             min-width:19px;height:19px;padding:0 5px;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .npanel{position:fixed;top:56px;right:16px;width:380px;max-width:calc(100vw - 32px);max-height:70vh;overflow:auto;
+          background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 16px 40px rgba(20,24,60,.2);z-index:15}
+  .npanel h4{margin:0;padding:12px 16px;border-bottom:1px solid var(--line);font-size:14px}
+  .nitem{padding:11px 16px;border-bottom:1px solid var(--line);cursor:pointer;display:grid;gap:2px}
+  .nitem:hover{background:#f6f8ff} .nitem.unread{background:#fff8f0} .nitem.unread b:before{content:"● ";color:#fa5252}
+  .nitem small{color:var(--muted)}
+  .modal.order{max-width:760px;max-height:92vh;overflow:auto}
+  .modal.order table{margin-top:10px} .modal.order td{font-size:13px}
   #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#17202a;color:#fff;padding:9px 16px;
          border-radius:8px;display:none;z-index:9;max-width:90vw}
   .login{max-width:340px;margin:12vh auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:26px}
@@ -157,7 +169,10 @@ function showLogin(msg){
 
 function shell(){
   $("#app").innerHTML = `<header><h1>G-Gate Beds · Supplier admin</h1><nav id="nav"></nav><div class="sp"></div>
+    <button class="bell" id="bell" title="Notifications">🔔<span class="cnt" id="bellcnt" style="display:none"></span></button>
     <button class="out" id="out">Log out</button></header><main id="main"></main>`;
+  $("#bell").onclick = toggleNotes;
+  clearInterval(window._np); window._np = setInterval(loadNotes, 15000); loadNotes();
   const tabs = [["dashboard","Dashboard"],["suppliers","Suppliers"],["products","Products"],["activity","Price & stock log"],["orders","Orders"],["pricing","Pricing"]];
   $("#nav").innerHTML = tabs.map(([k,l])=>`<button data-t="${k}">${l}</button>`).join("");
   $("#nav").onclick = e => { const k=e.target.dataset.t; if(k){ tab=k; render(); } };
@@ -371,6 +386,57 @@ function closeLive(finished){
   clearInterval(liveTimer); const bg=$("#livebg"); if (bg) bg.remove();
   if (finished && liveOpen) toast(`${NAMES[liveOpen]||liveOpen}: login finished`);
   liveOpen = null;
+}
+
+let notes = [];
+async function loadNotes(){
+  let r; try { r = await api("notifications"); } catch(e){ return; }
+  notes = r.rows || [];
+  const c = $("#bellcnt"); if (!c) return;
+  c.textContent = r.unread; c.style.display = r.unread ? "flex" : "none";
+  if ($("#npanel")) renderNotes();
+}
+function toggleNotes(){
+  const p = $("#npanel"); if (p) { p.remove(); return; }
+  const d = document.createElement("div"); d.id = "npanel"; d.className = "npanel"; document.body.appendChild(d);
+  renderNotes(); loadNotes();
+  setTimeout(() => document.addEventListener("click", function off(e){
+    if (!e.target.closest("#npanel") && !e.target.closest("#bell")) { const x=$("#npanel"); if (x) x.remove(); document.removeEventListener("click", off); }
+  }), 0);
+}
+function renderNotes(){
+  const p = $("#npanel"); if (!p) return;
+  p.innerHTML = `<h4>Notifications</h4>` + (notes.length ? notes.map(n => `<div class="nitem ${n.read_at?"":"unread"}" data-n="${n.id}">
+      <b>${esc(n.title)}</b><span>${esc(n.summary)}</span><small>${esc(n.created_at)}</small></div>`).join("")
+    : `<div class="nitem muted">No notifications.</div>`);
+  p.querySelectorAll("[data-n]").forEach(x => x.onclick = () => openNote(x.dataset.n));
+}
+async function openNote(id){
+  let n; try { n = await api("notifications/"+id); } catch(e){ toast(e.message); return; }
+  const o = n.details || {}, a = o.address || {};
+  const addr = ["name","company","address1","address2","city","province","zip","country"].map(k=>a[k]).filter(Boolean).join(", ");
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal order"><h3>${esc(n.title)}</h3>
+    <p>${esc((o.created_at||"").replace("T"," ").slice(0,16))} · <span class="chip">${esc(o.financial||"")}</span>
+      <span class="chip">${esc(o.fulfillment||"")}</span> · <a href="${esc(o.order_link||"#")}" target="_blank" rel="noopener">Open order in Shopify ↗</a></p>
+    <div class="card" style="margin-top:10px;padding:10px 12px"><b>Customer</b><br>${esc(o.customer_name||"–")}
+      ${o.email?`<br>${esc(o.email)}`:""}${o.phone?`<br>${esc(o.phone)}`:""}${addr?`<br>${esc(addr)}`:""}
+      ${o.note?`<br><i>Note: ${esc(o.note)}</i>`:""}</div>
+    <div class="wrap"><table><tr><th>Item</th><th>Qty</th><th>Price</th><th>Supplier product</th></tr>
+      ${(o.items||[]).map(i=>`<tr><td><b>${esc(i.title)}</b>${i.variant_title?`<br><span class="muted">${esc(i.variant_title)}</span>`:""}
+        <br><span class="muted">SKU ${esc(i.sku||"–")}</span>${i.shopify_link?`<br><a href="${esc(i.shopify_link)}" target="_blank" rel="noopener">Our product ↗</a>`:""}</td>
+        <td>${esc(i.quantity)}</td><td>£${esc(i.price)}</td>
+        <td>${i.supplier?`<b>${esc(i.supplier_name)}</b><br><a href="${esc(i.supplier_url)}" target="_blank" rel="noopener">${esc(i.supplier_title)} ↗</a>
+          ${i.supplier_variant?`<br>Variant: ${esc(i.supplier_variant)}`:""}<br><span class="muted">Supplier SKU ${esc(i.supplier_sku||"–")} ·
+          £${esc(i.supplier_price||"–")} · ${esc(i.supplier_stock||"")}</span>`:`<span class="muted">${esc(i.supplier_name)}</span>`}</td></tr>`).join("")}</table></div>
+    <div class="acts"><button class="btn danger" data-a="rm">Remove</button><button class="btn pri" data-a="close">Close</button></div></div>`;
+  document.body.appendChild(bg);
+  const close = () => { bg.remove(); loadNotes(); };
+  bg.onclick = async e => {
+    if (e.target===bg || e.target.dataset.a==="close") close();
+    if (e.target.dataset.a==="rm") { try { await api(`notifications/${id}/remove`, {}); toast("Removed"); } catch(err){ toast(err.message); } close(); }
+  };
+  loadNotes();
 }
 
 let pricingData = null;

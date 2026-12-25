@@ -104,10 +104,16 @@ ORDER_TABLES.update({
         ("new_stock", "VARCHAR(20) NOT NULL DEFAULT ''"),
     ],
 })
+ORDER_TABLES["notifications"] = [
+    ("ref", "VARCHAR(100) NOT NULL"), ("kind", "VARCHAR(20) NOT NULL DEFAULT ''"),
+    ("created_at", "VARCHAR(40) NOT NULL DEFAULT ''"), ("title", "VARCHAR(255) NOT NULL DEFAULT ''"),
+    ("summary", "VARCHAR(500) NOT NULL DEFAULT ''"), ("details_json", "LONGTEXT"),
+    ("read_at", "VARCHAR(40) NOT NULL DEFAULT ''"), ("removed_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
+]
 ORDER_TABLES["pricing_settings"] = [
     ("name", "VARCHAR(64) NOT NULL"), ("value", "TEXT"), ("updated_at", "VARCHAR(40) NOT NULL DEFAULT ''"),
 ]
-ORDER_INDEXES = {"pricing_settings": ("UNIQUE", "name"), "orders": ("UNIQUE", "shopify_order_id"), "order_items": ("UNIQUE", "line_item_id"),
+ORDER_INDEXES = {"notifications": ("UNIQUE", "ref"), "pricing_settings": ("UNIQUE", "name"), "orders": ("UNIQUE", "shopify_order_id"), "order_items": ("UNIQUE", "line_item_id"),
                  "webhook": ("UNIQUE", "webhook_id"), "supplier_settings": ("UNIQUE", "supplier"),
                  "supplier_credentials": ("UNIQUE", "supplier"), "job_runs": ("KEY", "started_at"),
                  "activity_log": ("KEY", "at")}

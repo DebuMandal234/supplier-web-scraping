@@ -444,6 +444,29 @@ def handle(h, path, body):
             out = api_activity(db, q)
         elif h.command == "GET" and ep == "orders":
             out = api_orders(db, q)
+        elif h.command == "GET" and ep == "notifications":
+            rows = _rows(db, "SELECT id, created_at, title, summary, read_at FROM notifications WHERE removed_at='' "
+                             "ORDER BY id DESC LIMIT 100")
+            out = {"rows": rows, "unread": sum(1 for r in rows if not r["read_at"])}
+        elif h.command == "GET" and ep.startswith("notifications/") and ep.count("/") == 1:
+            nid = ep.split("/")[1]
+            r = _rows(db, "SELECT id, created_at, title, read_at, details_json FROM notifications WHERE id=%s "
+                          "AND removed_at=''", (nid,))
+            if r:
+                if not r[0]["read_at"]:          # opened = read
+                    db.execute("UPDATE notifications SET read_at=%s WHERE id=%s",
+                               (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), nid))
+                    db.commit()
+                r[0]["details"] = json.loads(r[0].pop("details_json") or "{}")
+                out = r[0]
+            else:
+                out = None
+        elif h.command == "POST" and ep.startswith("notifications/") and ep.endswith("/remove"):
+            nid = ep.split("/")[1]
+            db.execute("UPDATE notifications SET removed_at=%s WHERE id=%s",
+                       (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), nid))
+            db.commit()
+            out = {"ok": True}
         elif h.command == "GET" and ep == "pricing":
             out = api_pricing_get(db)
         elif h.command == "POST" and ep == "pricing":

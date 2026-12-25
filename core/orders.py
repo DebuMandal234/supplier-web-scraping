@@ -142,10 +142,13 @@ def save_orders(db, orders, with_customer=True):
     return new, updated
 
 
-def on_new_order(row):
-    """Actions for a new order - for now only a log line (later: supplier check / order, see PLANNING.md)."""
+def on_new_order(row, db=None):
+    """New order: log line + notification in the admin panel (bell icon) with the supplier products."""
     log.info("NEW ORDER %s  %s %s  %s  (%s)", row["order_number"], row["total"], row["currency"],
              row["financial_status"], row["customer_name"] or "no customer details")
+    if db is not None:
+        from core import notify
+        notify.safe_create(db, notify.order_from_row(row))
 
 
 def run(shop, db, days=None):
@@ -153,7 +156,7 @@ def run(shop, db, days=None):
     orders, with_customer = fetch_shopify_orders(shop, days)
     new, updated = save_orders(db, orders, with_customer)
     for row in new:
-        on_new_order(row)
+        on_new_order(row, db)
     log.info("Orders of the last %d days: %d in Shopify, %d new saved, %d updated", days, len(orders), len(new),
              updated)
     return new, updated

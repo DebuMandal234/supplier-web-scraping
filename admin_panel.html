@@ -37,6 +37,8 @@
   .banner{background:#fff4e6;border:1px solid #ffc078;color:#a63e00;border-radius:12px;padding:10px 14px;margin-bottom:14px;
           display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
   .modal.live{max-width:980px;max-height:96vh;overflow:auto}
+  .modal.live.view{max-width:1240px;width:96vw}
+  .live iframe{width:100%;height:min(74vh,880px);border:1px solid var(--line);border-radius:10px;display:block;background:#1f2430}
   .live img{width:100%;border:1px solid var(--line);border-radius:10px;cursor:pointer;display:block;background:#f1f3f5;min-height:200px}
   .live .tools{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
   .live .tools input{flex:1;min-width:160px}
@@ -339,10 +341,10 @@ async function orders(){
   $("#op").onclick = () => { state.ordersPage--; orders(); }; $("#on").onclick = () => { state.ordersPage++; orders(); };
 }
 
-let watchFor = null, liveOpen = null, liveTimer = null, liveState = {};
+let watchFor = null, liveOpen = null, liveTimer = null, liveState = {}, liveNovnc = false, livePicture = {};
 async function pollLive(){
   let r; try { r = await api("live"); } catch(e){ return; }
-  liveState = r.waiting || {};
+  liveState = r.waiting || {}; liveNovnc = !!r.novnc;
   const ids = Object.keys(liveState);
   let b = $("#livebanner");
   if (!ids.length){ if (b) b.remove(); if (liveOpen) closeLive(true); return; }
@@ -352,8 +354,15 @@ async function pollLive(){
   if (b) b.querySelectorAll("[data-live]").forEach(x => x.onclick = () => openLive(x.dataset.live));
   if (watchFor && liveState[watchFor] && !liveOpen) { openLive(watchFor); watchFor = null; }
 }
+window.addEventListener("message", e => {        // from the live view (noVNC) inside the login window
+  if (e.origin !== location.origin || !e.data || !e.data.liveView || e.data.supplier !== liveOpen) return;
+  if (e.data.liveView === "failed"){ const s = liveOpen; livePicture[s] = true; closeLive(false); if (liveState[s]) openLive(s); }
+});
 function openLive(s){
-  if (liveOpen) return; liveOpen = s;
+  if (liveOpen) return;
+  const st = liveState[s] || {};
+  if (st.vnc && liveNovnc && !livePicture[s]) return openLiveView(s);
+  liveOpen = s;
   const bg = document.createElement("div"); bg.className = "modal-bg"; bg.id = "livebg";
   bg.innerHTML = `<div class="modal live"><h3>Finish the ${esc(NAMES[s]||s)} login</h3>
     <p>Click in the picture exactly as on the website. It updates every second. <span id="livecount" class="muted"></span></p>
@@ -382,9 +391,22 @@ function openLive(s){
   $("#liveenter").onclick = () => api(`live/${s}/cmd`, {type:"key", key:"Enter"}).catch(()=>{});
   $("#liveclose").onclick = () => closeLive(false);
 }
+function openLiveView(s){          // the real server browser, like remote desktop: use mouse + keyboard directly
+  liveOpen = s;
+  const bg = document.createElement("div"); bg.className = "modal-bg"; bg.id = "livebg";
+  bg.innerHTML = `<div class="modal live view"><h3>Finish the ${esc(NAMES[s]||s)} login</h3>
+    <p>This is the server's browser, live. Use your mouse and keyboard in it directly, then press the website's
+      Verify / Sign in button. This window closes by itself when the login is done.</p>
+    <div style="margin-top:12px"><iframe id="liveview" src="/admin/vnc?s=${encodeURIComponent(s)}" title="Server browser"></iframe></div>
+    <div class="tools"><span class="muted" style="flex:1">Trouble? <a href="#" id="livepic">Use the picture view instead</a></span>
+      <button class="btn" id="liveclose">Close</button></div></div>`;
+  document.body.appendChild(bg);
+  $("#livepic").onclick = e => { e.preventDefault(); livePicture[s] = true; closeLive(false); openLive(s); };
+  $("#liveclose").onclick = () => closeLive(false);
+}
 function closeLive(finished){
   clearInterval(liveTimer); const bg=$("#livebg"); if (bg) bg.remove();
-  if (finished && liveOpen) toast(`${NAMES[liveOpen]||liveOpen}: login finished`);
+  if (finished && liveOpen){ toast(`${NAMES[liveOpen]||liveOpen}: login finished`); delete livePicture[liveOpen]; }
   liveOpen = null;
 }
 

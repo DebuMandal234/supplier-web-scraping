@@ -9,7 +9,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "== 1/5 system packages"
 apt-get update -y
-apt-get install -y git python3 python3-venv python3-pip wget ca-certificates fonts-liberation cron util-linux unzip xvfb xdotool
+apt-get install -y git python3 python3-venv python3-pip wget ca-certificates fonts-liberation cron util-linux unzip xvfb xdotool x11vnc novnc
 
 echo "== 2/5 Google Chrome"
 if ! command -v google-chrome >/dev/null; then

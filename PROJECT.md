@@ -141,6 +141,8 @@ row to its Shopify product. Excel is no longer used; old Excel data was **not** 
   deploy key.
 - **Chrome on the server**: normal (not headless) Chrome on an invisible virtual screen
   (`VIRTUAL_DISPLAY=true`, Xvfb), because Birlea refuses headless Chrome (403).
+- **Live view for logins**: when a supplier login needs a person, x11vnc shares that screen (localhost only)
+  and the admin panel shows it with noVNC (`apt-get install -y x11vnc novnc`; files in `/usr/share/novnc`).
 - **Webhook**: https://ggatebeds.io/webhook → "Pong" (GET/POST), service `supplier-webhook`, Caddy with
   automatic HTTPS. Domain ggatebeds.io (free first year; auto-renew should be off).
 - **Database access from the PC**: MySQL Workbench, Standard TCP/IP over SSH.
@@ -185,6 +187,16 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 ## 8. Change log
 
 Newest first. Each entry: date – what was asked – what changed.
+
+- **2026-12-27 (r69)** – Owner: the live login window (picture every second, clicks relayed) is not reliable
+  for Beehive's puzzle. Added a real live view, like remote desktop: when a login needs a person, the job
+  shares the server's virtual screen with x11vnc (127.0.0.1 only, random password per login) and the admin
+  panel shows it with noVNC; the admin uses the server browser directly with mouse and keyboard. The noVNC
+  connection goes through the admin panel's own login-protected WebSocket (`/admin/api/live/<s>/vnc`, cookie +
+  same-site check); no extra port or Caddy change. Falls back to the picture view when x11vnc/noVNC are not
+  installed ("Use the picture view instead" link too). Needs `apt-get install -y x11vnc novnc`; `LIVE_VIEW=false`
+  turns it off. Note: it can't change Beehive's own decision - if Beehive's captcha rejects the server browser,
+  Beehive's permission is still needed.
 
 - **2026-12-25 (r68)** – New-order notifications in the admin panel: bell icon with unread count; each new order
   shows order details, customer/address and, per item, the supplier product it comes from (supplier, parent

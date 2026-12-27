@@ -275,8 +275,9 @@ everyone out). Served by the webhook service (`webhook_server.py` + `core/admin.
   (weekly listing, daily price + stock, orders) – same as `main.py schedule --off/--on`.
 * **Log in** button per supplier: logs in only. Each supplier keeps its browser session on the server
   (`data/profiles/<supplier>`, `KEEP_SESSIONS=true`), so the daily runs reuse it. If the supplier's website shows a
-  captcha / check, the panel opens the server browser live (screen every second) and the admin solves it by
-  clicking in the picture; afterwards the session is kept. Started from the panel a login waits up to 10 min,
+  captcha / check, the panel opens the server browser live, like remote desktop (x11vnc + noVNC:
+  `apt-get install -y x11vnc novnc`), and the admin solves it with mouse and keyboard directly; without those
+  packages it falls back to a picture every second. Afterwards the session is kept. Started from the panel a login waits up to 10 min,
   scheduled runs `HUMAN_LOGIN_WAIT` (120 s), then show "LOGIN NEEDED" in red.
 * **Suppliers**: per supplier switches *Weekly new products*, *Daily price + stock*, *AI description*; buttons
   *Find new products now*, *Update prices now*, *Stop*; the supplier login (saved encrypted in the database,

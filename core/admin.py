@@ -28,6 +28,12 @@ import config
 log = logging.getLogger("admin")
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(HERE, "admin_panel.html")
+VNC_PAGE = os.path.join(HERE, "admin_vnc.html")
+VNC_JS = os.path.join(HERE, "admin_vnc.js")
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+         ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+         ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".wasm": "application/wasm"}
 COOKIE = "gg_admin"
 SESSION_HOURS = 12
 NO_LOGIN = {"gfw"}                       # public catalogue, no supplier login
@@ -109,6 +115,144 @@ def _page(h):
                                              "script-src 'self' 'unsafe-inline'; img-src 'self' data:")
     h.end_headers()
     h.wfile.write(data)
+
+
+def _file(h, path, csp=None):
+    """Send a file (live-view page, its script, noVNC files)."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        _send(h, 404, {"error": "not found"})
+        return
+    h.send_response(200)
+    h.send_header("Content-Type", TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream"))
+    h.send_header("Content-Length", str(len(data)))
+    h.send_header("Cache-Control", "no-store" if csp else "private, max-age=3600")
+    h.send_header("X-Content-Type-Options", "nosniff")
+    h.send_header("X-Frame-Options", "SAMEORIGIN")
+    if csp:
+        h.send_header("Content-Security-Policy", csp)
+    h.end_headers()
+    if h.command != "HEAD":
+        h.wfile.write(data)
+
+
+def _novnc_file(h, rel):
+    """/admin/novnc/<rel> -> a file of the noVNC client (apt-get install -y novnc), never outside its folder."""
+    rel = os.path.normpath(rel).lstrip("/\\")
+    if not rel or rel.startswith("..") or os.path.isabs(rel) or "\0" in rel:
+        _send(h, 404, {"error": "not found"})
+        return
+    full = os.path.join(config.NOVNC_DIR, rel)
+    if not os.path.isfile(full):
+        _send(h, 404, {"error": "noVNC is not installed: apt-get install -y novnc"})
+        return
+    _file(h, full)
+
+
+def _unmask(data, mask):
+    if not data:
+        return data
+    key = (mask * (len(data) // 4 + 1))[:len(data)]
+    return (int.from_bytes(data, "big") ^ int.from_bytes(key, "big")).to_bytes(len(data), "big")
+
+
+def _ws_proxy(h, port):
+    """WebSocket (from the noVNC page) <-> the live view's x11vnc on 127.0.0.1:port. Only reached after the
+    admin login cookie was checked; the page must come from this site (Origin)."""
+    import base64
+    import socket
+    import struct
+    import threading
+    key = h.headers.get("Sec-WebSocket-Key") or ""
+    if not key or "websocket" not in (h.headers.get("Upgrade") or "").lower():
+        _send(h, 400, {"error": "WebSocket expected"})
+        return
+    origin = h.headers.get("Origin")
+    if origin and urlparse(origin).netloc != (h.headers.get("Host") or ""):
+        _send(h, 403, {"error": "forbidden"})
+        return
+    try:
+        tcp = socket.create_connection(("127.0.0.1", port), timeout=5)
+        tcp.settimeout(None)
+    except OSError:
+        _send(h, 502, {"error": "live view not reachable"})
+        return
+    h.send_response(101, "Switching Protocols")
+    h.send_header("Upgrade", "websocket")
+    h.send_header("Connection", "Upgrade")
+    h.send_header("Sec-WebSocket-Accept",
+                  base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode())
+    offered = [x.strip() for x in (h.headers.get("Sec-WebSocket-Protocol") or "").split(",") if x.strip()]
+    if "binary" in offered:
+        h.send_header("Sec-WebSocket-Protocol", "binary")
+    h.end_headers()
+    h.wfile.flush()
+    h.close_connection = True
+    lock, stop = threading.Lock(), threading.Event()
+
+    def frame(op, payload=b""):
+        n = len(payload)
+        head = bytes([0x80 | op]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack("!H", n) if n < 65536
+                                      else bytes([127]) + struct.pack("!Q", n))
+        with lock:
+            h.wfile.write(head + payload)
+            h.wfile.flush()
+
+    def from_vnc():
+        try:
+            while not stop.is_set():
+                d = tcp.recv(65536)
+                if not d:
+                    break
+                frame(2, d)
+        except OSError:
+            pass
+        stop.set()
+        for step in (lambda: frame(8), lambda: h.connection.shutdown(socket.SHUT_RDWR)):
+            try:
+                step()
+            except OSError:
+                pass
+
+    t = threading.Thread(target=from_vnc, daemon=True)
+    t.start()
+
+    def read(n):
+        d = h.rfile.read(n)
+        if len(d) < n:
+            raise EOFError
+        return d
+    try:
+        while not stop.is_set():
+            b1, b2 = read(2)
+            op, n = b1 & 0x0F, b2 & 0x7F
+            if n == 126:
+                n = struct.unpack("!H", read(2))[0]
+            elif n == 127:
+                n = struct.unpack("!Q", read(8))[0]
+            if n > 4 * 1024 * 1024:
+                break
+            mask = read(4) if b2 & 0x80 else b""
+            payload = read(n)
+            if mask:
+                payload = _unmask(payload, mask)
+            if op == 8:
+                break
+            if op == 9:
+                frame(10, payload)
+            elif op in (0, 1, 2) and payload:
+                tcp.sendall(payload)
+    except (EOFError, OSError, ValueError):
+        pass
+    finally:
+        stop.set()
+        try:
+            tcp.close()
+        except OSError:
+            pass
+        t.join(3)
 
 
 def _db():
@@ -363,6 +507,18 @@ def handle(h, path, body):
     if path in ("/admin", "/admin/") and h.command == "GET":
         _page(h)
         return True
+    if path in ("/admin/vnc", "/admin/vnc.js") or path.startswith("/admin/novnc/"):    # live view (noVNC)
+        if not _valid(_cookie_token(h)):
+            _send(h, 401, {"error": "login needed"})
+        elif path == "/admin/vnc":
+            host = h.headers.get("Host") or ""
+            _file(h, VNC_PAGE, "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                               f"connect-src 'self' wss://{host} ws://{host}; frame-ancestors 'self'")
+        elif path == "/admin/vnc.js":
+            _file(h, VNC_JS)
+        else:
+            _novnc_file(h, path[len("/admin/novnc/"):])
+        return True
     if not path.startswith("/admin/api/"):
         _send(h, 404, {"error": "not found"})
         return True
@@ -406,7 +562,18 @@ def handle(h, path, body):
         from core import live
         parts = ep.split("/")
         if ep == "live" and h.command == "GET":
-            _send(h, 200, {"waiting": live.all_states()})
+            _send(h, 200, {"waiting": live.all_states(),
+                           "novnc": os.path.isfile(os.path.join(config.NOVNC_DIR, "core", "rfb.js"))})
+        elif len(parts) == 3 and parts[1] in config.SUPPLIERS and parts[2] == "vnc-info" and h.command == "GET":
+            info = live.vnc_info(parts[1])
+            _send(h, 200 if info else 404, {"password": info["password"]} if info else {"error": "no live view"})
+        elif len(parts) == 3 and parts[1] in config.SUPPLIERS and parts[2] == "vnc" and h.command == "GET":
+            info = live.vnc_info(parts[1])
+            if not info:
+                _send(h, 404, {"error": "no live view"})
+            else:
+                log.info("admin: live view of %s opened", parts[1])
+                _ws_proxy(h, info["port"])
         elif len(parts) == 3 and parts[1] in config.SUPPLIERS and parts[2] == "screen" and h.command == "GET":
             try:
                 with open(live.screen_path(parts[1]), "rb") as f:

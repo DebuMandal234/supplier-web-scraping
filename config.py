@@ -139,3 +139,7 @@ SHOPIFY_ADMIN_STORE = os.getenv("SHOPIFY_ADMIN_STORE", "efurnituredirect").strip
 # panel wait longer (HUMAN_LOGIN_WAIT is set by the panel).
 KEEP_SESSIONS = os.getenv("KEEP_SESSIONS", "true").lower() != "false"
 HUMAN_LOGIN_WAIT = int(os.getenv("HUMAN_LOGIN_WAIT", "120") or 120)
+# Live view of the server browser in the admin panel (x11vnc + noVNC, like remote desktop). Needs
+# apt-get install -y x11vnc novnc ; without them (or LIVE_VIEW=false) the panel shows pictures as before.
+LIVE_VIEW = os.getenv("LIVE_VIEW", "true").strip().lower() not in ("0", "false", "no", "off")
+NOVNC_DIR = os.getenv("NOVNC_DIR", "/usr/share/novnc").strip() or "/usr/share/novnc"

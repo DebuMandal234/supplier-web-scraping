@@ -32,6 +32,51 @@ from core.sizes import display_size
 log = logging.getLogger("shopify")
 
 
+def safe_url(u):
+    """A photo link Shopify accepts: spaces and other unsafe characters encoded (existing %xx kept)."""
+    from urllib.parse import quote, urlsplit, urlunsplit
+    u = (u or "").strip()
+    try:
+        sp = urlsplit(u)
+    except ValueError:
+        return u
+    return urlunsplit((sp.scheme, sp.netloc, quote(sp.path, safe="/%:@!$&'()*+,;=-._~"),
+                       quote(sp.query, safe="/%:@!$&'()*+,;=-._~?"), ""))
+
+
+def _drop_bad_files(inp, errs):
+    """Shopify refused some photo links ("input.files.3.originalSource: File URL is invalid"): remove exactly
+    those photos (and the variant photos using them) so the product can be created with the other photos.
+    Returns the number of photos removed."""
+    bad = set()
+    files = inp.get("files") or []
+    for e in errs:
+        f = [str(x) for x in e.get("field") or []]
+        if "originalSource" not in f:
+            return 0                       # another kind of error: not a photo problem
+        if "files" in f:
+            try:
+                i = int(f[f.index("files") + 1])
+                if 0 <= i < len(files):
+                    bad.add(files[i].get("originalSource"))
+            except (ValueError, IndexError):
+                pass
+        elif "variants" in f:
+            try:
+                v = (inp.get("variants") or [])[int(f[f.index("variants") + 1])]
+                bad.add((v.get("file") or {}).get("originalSource"))
+            except (ValueError, IndexError):
+                pass
+    bad.discard(None)
+    if not bad:
+        return 0
+    inp["files"] = [x for x in files if x.get("originalSource") not in bad]
+    for v in inp.get("variants") or []:
+        if (v.get("file") or {}).get("originalSource") in bad:
+            v.pop("file", None)
+    return len(bad)
+
+
 def money(v):
     try:
         f = float(str(v).replace(",", "").replace("£", "").strip())
@@ -335,8 +380,8 @@ class ShopifyClient:
                 tags.append(t)
         # all photos: the product's photos first (main photo = product photo), then any extra variant photos;
         # variant photos are always kept (they must be in this list to be attached to their variant)
-        var_imgs = [v.get("image") or "" for v in variants_in if (v.get("image") or "").startswith("http")]
-        urls = list(dict.fromkeys(i for i in list(p.images) if i.startswith("http")))
+        var_imgs = [safe_url(v.get("image")) for v in variants_in if (v.get("image") or "").startswith("http")]
+        urls = list(dict.fromkeys(safe_url(i) for i in list(p.images) if i.startswith("http")))
         extra = [u for u in dict.fromkeys(var_imgs) if u not in urls]
         urls = urls[:max(0, 250 - len(extra))] + extra
         files = [{"originalSource": u, "contentType": "IMAGE", "alt": p.title[:500]} for u in urls[:250]]
@@ -344,7 +389,7 @@ class ShopifyClient:
         if len(variants) > 1:
             in_files = set(urls[:250])
             for var, v in zip(variants, variants_in):
-                img = v.get("image") or ""
+                img = safe_url(v.get("image")) if v.get("image") else ""
                 if img in in_files:
                     var["file"] = {"originalSource": img, "contentType": "IMAGE", "alt": p.title[:500]}
         meta = [{"namespace": "supplier", "key": "name", "type": "single_line_text_field", "value": supplier_name},
@@ -545,7 +590,7 @@ class ShopifyClient:
         self._create_inputs(todo, results)
         return results
 
-    def _create_inputs(self, todo, results):
+    def _create_inputs(self, todo, results, photo_retry=0):
         if not todo:
             return
         defs = ", ".join(f"$i{n}: ProductSetInput!" for n in range(len(todo)))
@@ -561,15 +606,25 @@ class ShopifyClient:
                 self._create_inputs(todo[half:], results)
                 return
             raise
-        for n, (i, _) in enumerate(todo):
+        again = []
+        for n, (i, inp) in enumerate(todo):
             res = d.get(f"p{n}") or {}
             errs = res.get("userErrors") or []
+            if errs and photo_retry < 3 and not (res.get("product") or {}).get("id"):
+                removed = _drop_bad_files(inp, errs)
+                if removed:          # a bad photo link: list the product without that photo
+                    log.warning("  %d photo link(s) refused by Shopify (%s) - listing '%s' without them", removed,
+                                errs[0].get("message", "")[:60], (inp.get("title") or "")[:60])
+                    again.append((i, inp))
+                    continue
             if errs or not (res.get("product") or {}).get("id"):
                 msg = "; ".join(f"{'.'.join(map(str, e.get('field') or []))}: {e['message']}" for e in errs)
                 results[i] = (None, f"ERROR: {msg or 'no product returned'}"[:500])
             else:
                 results[i] = (res["product"]["id"], "listed")
         self.publish([results[i][0] for i, _ in todo if results[i] and results[i][0]])
+        if again:
+            self._create_inputs(again, results, photo_retry + 1)
 
     def activate(self, product_ids):
         """Set products to ACTIVE (one API call per 20) and publish them to the sales channels.

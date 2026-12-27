@@ -188,6 +188,13 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-27 (r73)** – 52 supplier rows (48 Birlea, 4 Flair, + 3 Julian Bowen earlier) were never listed:
+  Shopify refused a photo link ("input.files.N.originalSource: File URL is invalid") and refuses the whole
+  product then; every Monday it failed again. Owner asked whether to delete those rows - no, they are real
+  products. Now: photo links are encoded (spaces etc.), and when Shopify still refuses a photo, exactly that
+  photo is left out and the product is created with the others (up to 3 tries). Failed rows are retried by
+  `upload <supplier>` or the next list run.
+
 - **2026-12-27 (r72)** – After deleting 296 untracked products, 49 were left (kept because their SKU is in a
   supplier table row that has another Shopify product = duplicates). Owner chose to delete them too:
   `delete-untracked --include-sku-matches` puts them on the preview list, then `--confirm` deletes.

@@ -188,6 +188,12 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-27 (r71)** – Owner: make sure the tracking record is right before deleting. `delete-untracked`
+  preview now also (1) checks the variant SKUs of every untracked product against the `sku` column and the
+  variant SKUs of all supplier tables - a match is KEPT (never deleted) and reported, (2) reports database rows
+  whose Shopify product no longer exists and Shopify IDs used by more than one row. CSV has an `action` column
+  (delete / KEEP - reason).
+
 - **2026-12-27 (r70)** – Owner: delete all old Shopify products that the program has no record of (in no
   supplier table) - delete, not archive; build only, don't run. New one-time command `delete-untracked`:
   without `--confirm` it lists them and saves `data/untracked_products.csv` (id, title, vendor, status, created,

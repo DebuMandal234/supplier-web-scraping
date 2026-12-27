@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-27 r70"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-27 r71"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -674,18 +674,31 @@ def cmd_delete_untracked(args):
              "" if args.confirm else " (preview only, nothing is deleted)")
 
     def tracked_ids():
+        """Shopify IDs and SKUs of every row of the supplier tables (+ IDs used by more than one row)."""
         d = db.database()
-        ids = set()
+        ids, skus, seen, twice = set(), {}, {}, set()
         for name in config.SUPPLIERS:     # any read error stops everything (raises): never delete blind
-            for (sid,) in d.execute(f"SELECT shopify_id FROM `{db.table(name)}` WHERE shopify_id<>''").fetchall():
-                for part in str(sid).replace(",", " ").split():
+            for sid, sku, vjson in d.execute(f"SELECT shopify_id, sku, variants_json FROM `{db.table(name)}`").fetchall():
+                for part in str(sid or "").replace(",", " ").split():
                     num = part.rsplit("/", 1)[-1].strip()
                     if num.isdigit():
+                        if num in seen:
+                            twice.add(num)
+                        seen[num] = name
                         ids.add(num)
-        return ids
+                found = [str(sku or "")]
+                try:
+                    found += [str(v.get("sku") or "") for v in _json.loads(vjson or "[]") or [] if isinstance(v, dict)]
+                except ValueError:
+                    pass
+                for k in found:
+                    k = k.strip().lower()
+                    if k:
+                        skus.setdefault(k, (name, str(sid or "").strip()))
+        return ids, skus, twice
 
     try:
-        tracked = tracked_ids()
+        tracked, tracked_skus, twice = tracked_ids()
     except Exception as e:
         log.error("Could not read the supplier tables (%s) - nothing deleted", e)
         return
@@ -703,16 +716,47 @@ def cmd_delete_untracked(args):
             log.error("Could not read the Shopify products: %s", e)
             return
         old = [p for p in allp if p["id"].rsplit("/", 1)[-1] not in tracked]
+        # 2nd check: an untracked product whose variant SKU is in a supplier table is NOT deleted (it may be
+        # a product the program knows under another ID) - it is reported instead
+        sku_hits, keep = {}, set()
+        try:
+            ids = [p["id"] for p in old]
+            for k in range(0, len(ids), 25):
+                d = shop.gql("query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id "
+                             "variants(first: 30) { nodes { sku } } } } }", {"ids": ids[k:k + 25]})
+                for n in d.get("nodes") or []:
+                    for v in ((n or {}).get("variants") or {}).get("nodes") or []:
+                        hit = tracked_skus.get(str(v.get("sku") or "").strip().lower())
+                        if hit:
+                            sku_hits[n["id"]] = f"SKU {v['sku']} is in {hit[0]} table" + \
+                                (f" (row's Shopify ID {hit[1]})" if hit[1] else " (row has no Shopify ID)")
+                            keep.add(n["id"])
+                            break
+        except ShopifyError as e:
+            log.error("Could not check the SKUs of the untracked products (%s) - nothing listed for deletion", e)
+            return
+        alive = {p["id"].rsplit("/", 1)[-1] for p in allp}
+        stale = tracked - alive
+        log.info("Checks: %d database rows point to a Shopify product that no longer exists; %d Shopify IDs are used "
+                 "by more than one row; %d untracked products have a SKU that IS in a supplier table (kept, not "
+                 "deleted)", len(stale), len(twice), len(keep))
+        for p in old:
+            if p["id"] in keep:
+                log.warning("  KEPT %s  %s - %s", p["id"].rsplit("/", 1)[-1], (p.get("title") or "")[:60],
+                            sku_hits[p["id"]])
         store = (config.SHOPIFY_ADMIN_STORE or config.SHOPIFY_STORE).replace("https://", "") \
             .replace(".myshopify.com", "").strip("/ ")
         csv_path = os.path.join(config.DATA_DIR, "untracked_products.csv")
         with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
-            w.writerow(["product_id", "title", "vendor", "status", "created", "link"])
+            w.writerow(["product_id", "title", "vendor", "status", "created", "link", "action"])
             for p in old:
                 pid = p["id"].rsplit("/", 1)[-1]
                 w.writerow([pid, p.get("title"), p.get("vendor"), p.get("status"), (p.get("createdAt") or "")[:10],
-                            f"https://admin.shopify.com/store/{store}/products/{pid}"])
+                            f"https://admin.shopify.com/store/{store}/products/{pid}",
+                            f"KEEP - {sku_hits[p['id']]}" if p["id"] in keep else "delete"])
+        kept_n = len(keep)
+        old = [p for p in old if p["id"] not in keep]
         with open(preview, "w", encoding="utf-8") as f:
             _json.dump({"made": time.time(), "ids": [p["id"] for p in old]}, f)
         for p in old[:30]:
@@ -720,8 +764,8 @@ def cmd_delete_untracked(args):
                      (p.get("vendor") or "")[:18], p.get("status"))
         if len(old) > 30:
             log.info("  ... and %d more (all in the file below)", len(old) - 30)
-        log.info("Shopify products: %d in total, %d tracked in the database, %d NOT tracked", len(allp),
-                 len(allp) - len(old), len(old))
+        log.info("Shopify products: %d in total, %d tracked in the database, %d NOT tracked (+ %d kept because "
+                 "of their SKU)", len(allp), len(allp) - len(old) - kept_n, len(old), kept_n)
         log.info("Full list saved: %s", csv_path)
         if old:
             log.info("Nothing deleted. Check the list, then to delete these %d products PERMANENTLY (cannot be "

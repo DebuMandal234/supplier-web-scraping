@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-27 r69"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-27 r70"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -658,6 +658,107 @@ def _need_mysql():
     return True
 
 
+def cmd_delete_untracked(args):
+    """ONE-TIME clean-up: delete Shopify products that are in none of the supplier tables (old products this
+    program doesn't know). Step 1 (no --confirm): only lists them and saves the list. Step 2 (--confirm):
+    PERMANENTLY deletes exactly the products of that saved list that are still untracked."""
+    import csv
+    import json as _json
+    import time
+    from core.shopify import ShopifyError
+    if not _need_mysql():
+        return
+    from core import db
+    preview = os.path.join(config.DATA_DIR, "untracked_products.json")
+    log.info("Supplier scraper version %s - delete untracked Shopify products%s", VERSION,
+             "" if args.confirm else " (preview only, nothing is deleted)")
+
+    def tracked_ids():
+        d = db.database()
+        ids = set()
+        for name in config.SUPPLIERS:     # any read error stops everything (raises): never delete blind
+            for (sid,) in d.execute(f"SELECT shopify_id FROM `{db.table(name)}` WHERE shopify_id<>''").fetchall():
+                for part in str(sid).replace(",", " ").split():
+                    num = part.rsplit("/", 1)[-1].strip()
+                    if num.isdigit():
+                        ids.add(num)
+        return ids
+
+    try:
+        tracked = tracked_ids()
+    except Exception as e:
+        log.error("Could not read the supplier tables (%s) - nothing deleted", e)
+        return
+    if len(tracked) < 50:
+        log.error("Only %d tracked products found in the database - that looks wrong, nothing deleted", len(tracked))
+        return
+    shop = _shop()
+    if not shop:
+        return
+
+    if not args.confirm:
+        try:
+            allp = shop.find_products("")
+        except ShopifyError as e:
+            log.error("Could not read the Shopify products: %s", e)
+            return
+        old = [p for p in allp if p["id"].rsplit("/", 1)[-1] not in tracked]
+        store = (config.SHOPIFY_ADMIN_STORE or config.SHOPIFY_STORE).replace("https://", "") \
+            .replace(".myshopify.com", "").strip("/ ")
+        csv_path = os.path.join(config.DATA_DIR, "untracked_products.csv")
+        with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["product_id", "title", "vendor", "status", "created", "link"])
+            for p in old:
+                pid = p["id"].rsplit("/", 1)[-1]
+                w.writerow([pid, p.get("title"), p.get("vendor"), p.get("status"), (p.get("createdAt") or "")[:10],
+                            f"https://admin.shopify.com/store/{store}/products/{pid}"])
+        with open(preview, "w", encoding="utf-8") as f:
+            _json.dump({"made": time.time(), "ids": [p["id"] for p in old]}, f)
+        for p in old[:30]:
+            log.info("  %s  %-60s %-18s %s", p["id"].rsplit("/", 1)[-1], (p.get("title") or "")[:60],
+                     (p.get("vendor") or "")[:18], p.get("status"))
+        if len(old) > 30:
+            log.info("  ... and %d more (all in the file below)", len(old) - 30)
+        log.info("Shopify products: %d in total, %d tracked in the database, %d NOT tracked", len(allp),
+                 len(allp) - len(old), len(old))
+        log.info("Full list saved: %s", csv_path)
+        if old:
+            log.info("Nothing deleted. Check the list, then to delete these %d products PERMANENTLY (cannot be "
+                     "undone) run within 24 hours:", len(old))
+            log.info("  .venv/bin/python main.py delete-untracked --confirm")
+        return
+
+    try:
+        with open(preview, encoding="utf-8") as f:
+            saved = _json.load(f)
+    except (OSError, ValueError):
+        log.error("No preview list found - run  main.py delete-untracked  first and check the list")
+        return
+    if time.time() - float(saved.get("made") or 0) > 24 * 3600:
+        log.error("The preview list is older than 24 hours - run  main.py delete-untracked  again and check it")
+        return
+    ids = [i for i in saved.get("ids") or [] if i.rsplit("/", 1)[-1] not in tracked]   # tracked meanwhile: kept
+    skipped = len(saved.get("ids") or []) - len(ids)
+    if skipped:
+        log.info("%d products of the list are tracked now - they are kept", skipped)
+    if not ids:
+        log.info("Nothing to delete")
+        return
+    log.info("Deleting %d untracked products PERMANENTLY ...", len(ids))
+    try:
+        deleted = shop.delete_products(ids)
+    except ShopifyError as e:
+        log.error("Stopped: %s", e)
+        return
+    log.info("DELETED %d of %d untracked products from Shopify", len(deleted), len(ids))
+    left = [i for i in ids if i not in set(deleted)]
+    with open(preview, "w", encoding="utf-8") as f:     # what failed can be tried again with --confirm
+        _json.dump({"made": saved.get("made"), "ids": left}, f)
+    if left:
+        log.info("%d could not be deleted (see the warnings above); run --confirm again to retry them", len(left))
+
+
 def cmd_db_check(args):
     """Test the MySQL connection and show how many products each supplier has in the database."""
     if not _need_mysql():
@@ -791,6 +892,11 @@ def main():
     s.add_argument("vendor", help='vendor name as in Shopify, e.g. "Julian Bowen"')
     s.add_argument("--confirm", action="store_true", help="really delete (permanent)")
     s.set_defaults(fn=cmd_delete_drafts)
+
+    s = sub.add_parser("delete-untracked", help="ONE-TIME: delete Shopify products that are in no supplier table "
+                                                 "(preview first; --confirm deletes permanently)")
+    s.add_argument("--confirm", action="store_true", help="really delete the products of the preview list (permanent)")
+    s.set_defaults(fn=cmd_delete_untracked)
 
     s = sub.add_parser("fix-photos", help="re-add photos Shopify failed to download on listed products")
     s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")

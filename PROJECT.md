@@ -188,6 +188,13 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-27 (r70)** – Owner: delete all old Shopify products that the program has no record of (in no
+  supplier table) - delete, not archive; build only, don't run. New one-time command `delete-untracked`:
+  without `--confirm` it lists them and saves `data/untracked_products.csv` (id, title, vendor, status, created,
+  link) + the exact ID list; `delete-untracked --confirm` (within 24 h) permanently deletes only the products
+  of that list that are still untracked. Stops if a supplier table can't be read or fewer than 50 tracked
+  products are found. Past orders keep their lines in Shopify.
+
 - **2026-12-27 (r69)** – Owner: the live login window (picture every second, clicks relayed) is not reliable
   for Beehive's puzzle. Added a real live view, like remote desktop: when a login needs a person, the job
   shares the server's virtual screen with x11vnc (127.0.0.1 only, random password per login) and the admin

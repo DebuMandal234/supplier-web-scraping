@@ -39,6 +39,8 @@ python main.py variant-images flair      # give each colour/size variant of list
 python main.py fix-photos flair          # re-add photos Shopify failed to download ("Media processing failed")
 python main.py delete-drafts "Julian Bowen"            # LIST draft products of that vendor (nothing deleted)
 python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them (+ their Excel rows)
+python main.py delete-untracked             # ONE-TIME: list Shopify products in no supplier table -> data/untracked_products.csv
+python main.py delete-untracked --confirm   # PERMANENTLY delete exactly that list (within 24 h)
 python main.py schedule                   # server: list Monday 02:00, sync daily 06:00, orders every 10 min
 python main.py orders                     # STAGE 3 now: new orders of the last 7 days -> orders table
 python main.py webhooks register          # STAGE 4: register the Shopify order webhooks (list | delete <id>)

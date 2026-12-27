@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-27 r71"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-27 r72"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -755,6 +755,10 @@ def cmd_delete_untracked(args):
                 w.writerow([pid, p.get("title"), p.get("vendor"), p.get("status"), (p.get("createdAt") or "")[:10],
                             f"https://admin.shopify.com/store/{store}/products/{pid}",
                             f"KEEP - {sku_hits[p['id']]}" if p["id"] in keep else "delete"])
+        if getattr(args, "include_sku_matches", False):
+            log.info("--include-sku-matches: the %d products kept because of their SKU are ALSO on the delete list",
+                     len(keep))
+            keep = set()
         kept_n = len(keep)
         old = [p for p in old if p["id"] not in keep]
         with open(preview, "w", encoding="utf-8") as f:
@@ -940,6 +944,8 @@ def main():
     s = sub.add_parser("delete-untracked", help="ONE-TIME: delete Shopify products that are in no supplier table "
                                                  "(preview first; --confirm deletes permanently)")
     s.add_argument("--confirm", action="store_true", help="really delete the products of the preview list (permanent)")
+    s.add_argument("--include-sku-matches", action="store_true",
+                   help="preview: also put products whose SKU is in a supplier table (duplicates) on the delete list")
     s.set_defaults(fn=cmd_delete_untracked)
 
     s = sub.add_parser("fix-photos", help="re-add photos Shopify failed to download on listed products")

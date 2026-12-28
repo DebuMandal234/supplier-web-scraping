@@ -42,7 +42,8 @@ python main.py delete-drafts "Julian Bowen" --confirm  # PERMANENTLY delete them
 python main.py delete-untracked             # ONE-TIME: list Shopify products in no supplier table -> data/untracked_products.csv
 python main.py delete-untracked --confirm   # PERMANENTLY delete exactly that list (within 24 h)
 python main.py reset-all                    # FULL RESET preview: counts of Shopify products + table rows
-python main.py reset-all --confirm          # delete ALL Shopify products, back up + empty the supplier tables
+python main.py reset-all --confirm          # delete ALL Shopify products; tables keep their data (links cleared)
+python main.py reset-all --confirm --empty-tables   # ... and empty the supplier tables too
 python main.py schedule                   # server: list Monday 02:00, sync daily 06:00, orders every 10 min
 python main.py orders                     # STAGE 3 now: new orders of the last 7 days -> orders table
 python main.py webhooks register          # STAGE 4: register the Shopify order webhooks (list | delete <id>)

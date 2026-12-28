@@ -188,6 +188,12 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-28 (r75)** – Owner: delete all Shopify products but nothing from the database tables. `reset-all`
+  now keeps all product data and only clears the Shopify link (`shopify_id`, `shopify_status`; DUPLICATE rows
+  keep their mark), so `upload <supplier>` relists everything from the database without scraping (Beehive
+  too). `--empty-tables` gives the old behaviour (empty the tables). `upload julian_bowen` now logs in first
+  for the photo downloads and uploads nothing if that login fails (no photo-less products).
+
 - **2026-12-28 (r74)** – Owner's final decision: delete every product in the Shopify store, empty the supplier
   product tables, and list everything again from the start. New command `reset-all`: preview shows the counts;
   `reset-all --confirm` (within 24 h) refuses while a job runs, copies each table to `<table>_bak_YYYYMMDD`,

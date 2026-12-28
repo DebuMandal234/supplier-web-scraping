@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-28 r74"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-28 r75"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -254,6 +254,27 @@ def cmd_list(args):
             write_report(name, scraper, sheet.count)
 
 
+def _photo_login(name, shop):
+    """Suppliers whose photos are behind their trade login (Julian Bowen): log in once so the program can
+    download the photos. Returns False when that failed (then nothing is uploaded, to avoid photo-less products)."""
+    if name not in config.PHOTOS_BEHIND_LOGIN:
+        return True
+    driver = make_driver(config.HEADLESS, profile_name=name)
+    try:
+        get_scraper_class(name)(driver).login()
+        shop.set_image_cookies(driver.get_cookies())
+        return True
+    except Exception as e:
+        log.error("[%s] login for the photo downloads failed (%s) - not uploading, so no product is listed "
+                  "without photos", name, e)
+        return False
+    finally:
+        try:
+            driver.quit()
+        except Exception:
+            pass
+
+
 def cmd_upload(args):
     """Only upload Excel rows that have no Shopify ID yet (no browsing)."""
     from core import jobs
@@ -269,6 +290,8 @@ def cmd_upload(args):
             log.error("%s", e)
             return
         try:
+            if sheet.waiting_rows() and not _photo_login(name, shop):
+                continue
             ok, failed = jobs.upload_waiting(name, sheet, shop)
             log.info("[%s] upload done: %d listed, %d failed", name, ok, failed)
         except (ShopifyError, KeyboardInterrupt) as e:
@@ -808,10 +831,12 @@ def cmd_delete_untracked(args):
 
 
 def cmd_reset_all(args):
-    """FULL RESET (owner's decision 2026-12-28): delete EVERY product in the Shopify store and empty the five
-    supplier product tables, to list everything again from the start. Without --confirm: only shows what would
-    happen. With --confirm (within 24 h of the preview): backs up the tables, saves the Shopify product list,
-    deletes all Shopify products, and only when none are left empties the tables. Orders are not touched."""
+    """FULL RESET (owner's decision 2026-12-28): delete EVERY product in the Shopify store. The supplier tables
+    KEEP all product data; only their Shopify link (shopify_id, shopify_status) is cleared, so
+    `upload <supplier>` lists everything again from the database (no scraping). --empty-tables instead empties
+    the tables completely. Without --confirm: only shows what would happen. With --confirm (within 24 h of the
+    preview): backs up the tables, saves the Shopify product list, deletes all Shopify products, and only when
+    none are left changes the tables. Orders are not touched."""
     import csv
     import json as _json
     import time
@@ -845,12 +870,13 @@ def cmd_reset_all(args):
     if not args.confirm:
         log.info("Shopify store: %d products - ALL would be deleted PERMANENTLY", count)
         for name in config.SUPPLIERS:
-            log.info("  table %-28s %5d rows - would be emptied (a backup copy is kept)", db.table(name), rows[name])
+            log.info("  table %-28s %5d rows - %s (a backup copy is kept)", db.table(name), rows[name],
+                     "would be EMPTIED" if args.empty_tables else "product data kept, only the Shopify link cleared")
         log.info("Not touched: orders, order items, notifications, settings, logins, pricing, logs")
         with open(stamp_file, "w", encoding="utf-8") as f:
-            _json.dump({"made": time.time(), "count": count}, f)
+            _json.dump({"made": time.time(), "count": count, "empty_tables": bool(args.empty_tables)}, f)
         log.info("Nothing deleted. To really do it (cannot be undone in Shopify) run within 24 hours:")
-        log.info("  .venv/bin/python main.py reset-all --confirm")
+        log.info("  .venv/bin/python main.py reset-all --confirm%s", " --empty-tables" if args.empty_tables else "")
         return
 
     try:
@@ -861,6 +887,10 @@ def cmd_reset_all(args):
         return
     if time.time() - float(saved.get("made") or 0) > 24 * 3600:
         log.error("The preview is older than 24 hours - run  main.py reset-all  again first")
+        return
+    if bool(saved.get("empty_tables")) != bool(args.empty_tables):
+        log.error("The preview was made %s --empty-tables - run the preview again with the same options",
+                  "with" if saved.get("empty_tables") else "without")
         return
 
     # 1. backup copy of each table (kept in MySQL as <table>_bak_YYYYMMDD); an empty table is not backed up,
@@ -919,18 +949,29 @@ def cmd_reset_all(args):
                   "--confirm  again (within 24 h of the preview).", remaining)
         return
 
-    # 4. empty the supplier tables
+    # 4. the supplier tables
     for name in config.SUPPLIERS:
-        d.execute(f"DELETE FROM `{db.table(name)}`")
+        t = db.table(name)
+        if args.empty_tables:
+            d.execute(f"DELETE FROM `{t}`")
+            log.info("Emptied table %s", t)
+        else:            # keep the data; DUPLICATE rows keep their mark so they are still never listed
+            d.execute(f"UPDATE `{t}` SET shopify_id='', shopify_status='' WHERE shopify_status NOT LIKE 'DUPLICATE%%'")
+            d.execute(f"UPDATE `{t}` SET shopify_id='' WHERE shopify_status LIKE 'DUPLICATE%%'")
+            log.info("Table %s: Shopify links cleared, product data kept", t)
         d.commit()
-        log.info("Emptied table %s", db.table(name))
     try:
         os.remove(stamp_file)
     except OSError:
         pass
-    log.info("FULL RESET DONE: Shopify store has 0 products, all supplier tables are empty "
-             "(backups: <table>_bak_%s). Orders were not touched.", day)
-    log.info("Next: list again with  main.py list <supplier>  or the admin panel's 'Find new' buttons.")
+    if args.empty_tables:
+        log.info("FULL RESET DONE: Shopify store has 0 products, all supplier tables are empty "
+                 "(backups: <table>_bak_%s). Orders were not touched.", day)
+        log.info("Next: list again with  main.py list <supplier>  or the admin panel's 'Find new' buttons.")
+    else:
+        log.info("RESET DONE: Shopify store has 0 products; the supplier tables still have all products "
+                 "(backups: <table>_bak_%s). Orders were not touched.", day)
+        log.info("Next: list them again from the database with  main.py upload <supplier>  (no scraping).")
 
 
 def cmd_db_check(args):
@@ -1074,9 +1115,10 @@ def main():
                    help="preview: also put products whose SKU is in a supplier table (duplicates) on the delete list")
     s.set_defaults(fn=cmd_delete_untracked)
 
-    s = sub.add_parser("reset-all", help="FULL RESET: delete ALL Shopify products + empty the supplier tables "
-                                          "(preview first; --confirm does it)")
+    s = sub.add_parser("reset-all", help="FULL RESET: delete ALL Shopify products, keep the table data (Shopify "
+                                          "links cleared) - preview first; --confirm does it")
     s.add_argument("--confirm", action="store_true", help="really do it (permanent in Shopify)")
+    s.add_argument("--empty-tables", action="store_true", help="also empty the supplier tables completely")
     s.set_defaults(fn=cmd_reset_all)
 
     s = sub.add_parser("fix-photos", help="re-add photos Shopify failed to download on listed products")

@@ -83,6 +83,9 @@ def upload_rows(name, sheet, shop, rows):
         batch.append((r, p))
     if not batch:
         return 0, 0
+    if not shop.location_id():    # never list products without their stock (they would all show 0)
+        raise ShopifyError("stock location unknown - nothing listed. Put SHOPIFY_LOCATION_ID=<number> in .env "
+                           "(Shopify admin > Settings > Locations > the location's number in the address)")
     log.info("[%s] Shopify: listing a batch of %d products as %s", name, len(batch), config.SHOPIFY_PRODUCT_STATUS)
     try:
         results = shop.create_products([p for _, p in batch])

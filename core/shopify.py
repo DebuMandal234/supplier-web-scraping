@@ -232,19 +232,34 @@ class ShopifyClient:
             lid = config.SHOPIFY_LOCATION_ID
             self._location = lid if lid.startswith("gid://") else f"gid://shopify/Location/{lid}"
             return self._location
+        saved = os.path.join(config.DATA_DIR, "shopify_location.txt")
         try:
             d = self.gql("{ locations(first: 5, includeInactive: false) { nodes { id name isActive } } }")
         except ShopifyError as e:
-            # no read_locations permission: take the location that existing products keep their stock at
+            # no read_locations permission: take the location that existing products keep their stock at,
+            # else the one remembered from an earlier run (an empty store has no products to look at)
             loc = self._location_from_inventory()
+            if not loc:
+                try:
+                    with open(saved, encoding="utf-8") as f:
+                        loc = f.read().strip() or None
+                    if loc:
+                        log.info("Shopify stock location (remembered): %s", loc)
+                except OSError:
+                    loc = None
             if loc:
                 self._location = loc
+                try:
+                    os.makedirs(config.DATA_DIR, exist_ok=True)
+                    with open(saved, "w", encoding="utf-8") as f:
+                        f.write(loc)
+                except OSError:
+                    pass
                 return loc
             if not self._location_warned:
                 self._location_warned = True
-                log.warning("Cannot find the store's stock location (%s). Products are listed WITHOUT stock "
-                            "quantities. Fix: add the 'read_locations' scope to the app, or put "
-                            "SHOPIFY_LOCATION_ID=<number> in .env.", str(e)[:120])
+                log.warning("Cannot find the store's stock location (%s). Fix: add the 'read_locations' scope to "
+                            "the app, or put SHOPIFY_LOCATION_ID=<number> in .env.", str(e)[:120])
             self._location = ""
             return None
         nodes = d["locations"]["nodes"]

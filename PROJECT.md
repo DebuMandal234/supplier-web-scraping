@@ -188,6 +188,12 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-28 (r76)** – After the reset the store was empty, and the app has no read_locations permission:
+  the stock location was taken from existing products, so Beehive's relisting said "stock NOT set (no stock
+  location)" (products created without stock). Now the location is remembered in `data/shopify_location.txt`,
+  `SHOPIFY_LOCATION_ID` in .env is recommended (11505991716), and listing STOPS with a clear error instead of
+  creating products without stock.
+
 - **2026-12-28 (r75)** – Owner: delete all Shopify products but nothing from the database tables. `reset-all`
   now keeps all product data and only clears the Shopify link (`shopify_id`, `shopify_status`; DUPLICATE rows
   keep their mark), so `upload <supplier>` relists everything from the database without scraping (Beehive

@@ -188,6 +188,13 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-28 (r74)** – Owner's final decision: delete every product in the Shopify store, empty the supplier
+  product tables, and list everything again from the start. New command `reset-all`: preview shows the counts;
+  `reset-all --confirm` (within 24 h) refuses while a job runs, copies each table to `<table>_bak_YYYYMMDD`,
+  saves `data/shopify_products_before_reset_YYYYMMDD.csv` (id, handle, title, vendor, status), deletes all
+  Shopify products (3 rounds) and empties the five tables only when the store has 0 products. Orders,
+  notifications, settings, logins, pricing and logs are not touched.
+
 - **2026-12-27 (r73)** – 52 supplier rows (48 Birlea, 4 Flair, + 3 Julian Bowen earlier) were never listed:
   Shopify refused a photo link ("input.files.N.originalSource: File URL is invalid") and refuses the whole
   product then; every Monday it failed again. Owner asked whether to delete those rows - no, they are real

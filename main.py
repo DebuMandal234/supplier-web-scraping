@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-27 r73"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-28 r74"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -807,6 +807,132 @@ def cmd_delete_untracked(args):
         log.info("%d could not be deleted (see the warnings above); run --confirm again to retry them", len(left))
 
 
+def cmd_reset_all(args):
+    """FULL RESET (owner's decision 2026-12-28): delete EVERY product in the Shopify store and empty the five
+    supplier product tables, to list everything again from the start. Without --confirm: only shows what would
+    happen. With --confirm (within 24 h of the preview): backs up the tables, saves the Shopify product list,
+    deletes all Shopify products, and only when none are left empties the tables. Orders are not touched."""
+    import csv
+    import json as _json
+    import time
+    from datetime import datetime
+    from core import proc
+    from core.shopify import ShopifyError
+    if not _need_mysql():
+        return
+    from core import db
+    d = db.database()
+    stamp_file = os.path.join(config.DATA_DIR, "reset_all_preview.json")
+    log.info("Supplier scraper version %s - FULL RESET%s", VERSION,
+             "" if args.confirm else " (preview only, nothing is deleted)")
+    busy = [j for j in proc.running() if j.get("pid") != os.getpid()]
+    if busy:
+        log.error("A job is running (%s) - stop it first (admin panel Stop, or main.py stop), nothing done",
+                  ", ".join(f"{j.get('cmd')} {' '.join(j.get('suppliers') or [])}".strip() for j in busy))
+        return
+    shop = _shop()
+    if not shop:
+        return
+    try:
+        count = shop.gql("{ productsCount(limit: null) { count } }")["productsCount"]["count"]
+    except (ShopifyError, KeyError, TypeError) as e:
+        log.error("Could not read the Shopify store: %s", e)
+        return
+    rows = {}
+    for name in config.SUPPLIERS:
+        rows[name] = d.execute(f"SELECT COUNT(*) FROM `{db.table(name)}`").fetchone()[0]
+
+    if not args.confirm:
+        log.info("Shopify store: %d products - ALL would be deleted PERMANENTLY", count)
+        for name in config.SUPPLIERS:
+            log.info("  table %-28s %5d rows - would be emptied (a backup copy is kept)", db.table(name), rows[name])
+        log.info("Not touched: orders, order items, notifications, settings, logins, pricing, logs")
+        with open(stamp_file, "w", encoding="utf-8") as f:
+            _json.dump({"made": time.time(), "count": count}, f)
+        log.info("Nothing deleted. To really do it (cannot be undone in Shopify) run within 24 hours:")
+        log.info("  .venv/bin/python main.py reset-all --confirm")
+        return
+
+    try:
+        with open(stamp_file, encoding="utf-8") as f:
+            saved = _json.load(f)
+    except (OSError, ValueError):
+        log.error("Run  main.py reset-all  (the preview) first")
+        return
+    if time.time() - float(saved.get("made") or 0) > 24 * 3600:
+        log.error("The preview is older than 24 hours - run  main.py reset-all  again first")
+        return
+
+    # 1. backup copy of each table (kept in MySQL as <table>_bak_YYYYMMDD); an empty table is not backed up,
+    #    so running --confirm again never overwrites a good backup with an empty one
+    day = datetime.now().strftime("%Y%m%d")
+    for name in config.SUPPLIERS:
+        t = db.table(name)
+        if not rows[name]:
+            continue
+        bak = f"{t}_bak_{day}"
+        d.execute(f"DROP TABLE IF EXISTS `{bak}`")
+        d.execute(f"CREATE TABLE `{bak}` LIKE `{t}`")
+        d.execute(f"INSERT INTO `{bak}` SELECT * FROM `{t}`")
+        d.commit()
+        log.info("Backup: %s -> %s (%d rows)", t, bak, rows[name])
+
+    # 2. the list of every Shopify product (id, handle, title...) before deleting, for reference / redirects
+    try:
+        allp = shop.find_products("")
+    except ShopifyError as e:
+        log.error("Could not read the Shopify products: %s - nothing deleted", e)
+        return
+    csv_path = os.path.join(config.DATA_DIR, f"shopify_products_before_reset_{day}.csv")
+    if allp:
+        with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["product_id", "handle", "title", "vendor", "status", "created"])
+            for p in allp:
+                w.writerow([p["id"].rsplit("/", 1)[-1], p.get("handle"), p.get("title"), p.get("vendor"),
+                            p.get("status"), (p.get("createdAt") or "")[:10]])
+        log.info("Saved the list of %d Shopify products: %s", len(allp), csv_path)
+
+    # 3. delete every Shopify product (3 rounds, in case some fail)
+    left = allp
+    for rnd in range(3):
+        if not left:
+            break
+        log.info("Deleting %d Shopify products PERMANENTLY (round %d) ...", len(left), rnd + 1)
+        try:
+            done = shop.delete_products([p["id"] for p in left])
+        except ShopifyError as e:
+            log.error("Stopped: %s", e)
+            break
+        log.info("  deleted %d", len(done))
+        try:
+            left = shop.find_products("")
+        except ShopifyError as e:
+            log.error("Could not re-check the store: %s", e)
+            break
+    try:
+        remaining = shop.gql("{ productsCount(limit: null) { count } }")["productsCount"]["count"]
+    except (ShopifyError, KeyError, TypeError):
+        remaining = len(left or [])
+    if remaining:
+        log.error("%d products are still in Shopify - the tables were NOT emptied. Run  main.py reset-all "
+                  "--confirm  again (within 24 h of the preview).", remaining)
+        return
+
+    # 4. empty the supplier tables
+    for name in config.SUPPLIERS:
+        d.execute(f"DELETE FROM `{db.table(name)}`")
+        d.commit()
+        log.info("Emptied table %s", db.table(name))
+    try:
+        os.remove(stamp_file)
+    except OSError:
+        pass
+    log.info("FULL RESET DONE: Shopify store has 0 products, all supplier tables are empty "
+             "(backups: <table>_bak_%s). Orders were not touched.", day)
+    log.info("Next: list again with  main.py list <supplier>  or the admin panel's 'Find new' buttons.")
+
+
 def cmd_db_check(args):
     """Test the MySQL connection and show how many products each supplier has in the database."""
     if not _need_mysql():
@@ -947,6 +1073,11 @@ def main():
     s.add_argument("--include-sku-matches", action="store_true",
                    help="preview: also put products whose SKU is in a supplier table (duplicates) on the delete list")
     s.set_defaults(fn=cmd_delete_untracked)
+
+    s = sub.add_parser("reset-all", help="FULL RESET: delete ALL Shopify products + empty the supplier tables "
+                                          "(preview first; --confirm does it)")
+    s.add_argument("--confirm", action="store_true", help="really do it (permanent in Shopify)")
+    s.set_defaults(fn=cmd_reset_all)
 
     s = sub.add_parser("fix-photos", help="re-add photos Shopify failed to download on listed products")
     s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")

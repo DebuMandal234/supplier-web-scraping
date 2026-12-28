@@ -652,7 +652,7 @@ class ShopifyClient:
         out, after = [], None
         while True:
             d = self.gql("query($q: String!, $after: String) { products(first: 250, query: $q, after: $after) { "
-                         "nodes { id title status vendor createdAt } pageInfo { hasNextPage endCursor } } }",
+                         "nodes { id title handle status vendor createdAt } pageInfo { hasNextPage endCursor } } }",
                          {"q": query, "after": after})
             page = d.get("products") or {}
             out += page.get("nodes") or []

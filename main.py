@@ -1023,6 +1023,16 @@ def cmd_delete_zero_price(args):
                 pass
             if not any(float(money(x) or 0) > 0 for x in prices):
                 never.append((t, rid))
+    import csv
+    csv_path = os.path.join(config.DATA_DIR, "zero_price_products.csv")
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["product_id", "title", "status", "action", "zero_price_skus"])
+        for pid in whole + part:
+            w.writerow([pid.rsplit("/", 1)[-1], zero[pid]["title"], zero[pid]["status"],
+                        "delete product" if pid in whole else f"remove {len(zero[pid]['variants'])} variant(s)",
+                        " ".join(sk for _, sk in zero[pid]["variants"])])
+    log.info("Full list saved: %s", csv_path)
     for pid in whole[:40]:
         log.info("  DELETE product %s  %-60s %s", pid.rsplit("/", 1)[-1], zero[pid]["title"][:60], zero[pid]["status"])
     if len(whole) > 40:

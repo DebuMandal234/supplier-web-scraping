@@ -77,6 +77,14 @@ def _drop_bad_files(inp, errs):
     return len(bad)
 
 
+def _price_ok(v):
+    """True only for a real price above £0."""
+    try:
+        return float(str(v).replace(",", "").replace("£", "").strip()) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def money(v):
     try:
         f = float(str(v).replace(",", "").replace("£", "").strip())
@@ -606,6 +614,18 @@ class ShopifyClient:
         return results
 
     def _create_inputs(self, todo, results, photo_retry=0):
+        # LAST SAFETY CHECK before anything reaches Shopify: a product with any variant without a price above
+        # £0 is never created (UK legal risk) - whatever the caller did
+        safe = []
+        for i, inp in todo:
+            bad = [v for v in inp.get("variants") or [{}] if not _price_ok(v.get("price"))]
+            if bad or not inp.get("variants"):
+                log.error("NOT listed (no price above £0 for %d variant(s)): %s", len(bad) or 1,
+                          (inp.get("title") or "")[:80])
+                results[i] = (None, "NO PRICE - not listed")
+            else:
+                safe.append((i, inp))
+        todo = safe
         if not todo:
             return
         defs = ", ".join(f"$i{n}: ProductSetInput!" for n in range(len(todo)))
@@ -945,6 +965,11 @@ class ShopifyClient:
 
     def update_variants(self, product_id, updates):
         """updates: [{"id", "price"?, "compareAtPrice"?, "inventoryItem"?}]"""
+        for u in updates:                     # never send a £0 / missing price (the old price stays)
+            if "price" in u and not _price_ok(u["price"]):
+                log.error("Price update to '%s' refused for %s - the old price stays", u["price"], product_id)
+                u.pop("price")
+        updates = [u for u in updates if len(u) > 1]
         if not updates:
             return
         m = """mutation($pid: ID!, $v: [ProductVariantsBulkInput!]!) {

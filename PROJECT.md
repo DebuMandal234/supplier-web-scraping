@@ -188,6 +188,11 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-29 (r78)** – Owner: make sure no product is ever listed at £0, even by mistake. Added a last safety
+  check in the Shopify layer itself: before any product is created, every variant must have a price above £0,
+  otherwise that product is not sent at all ("NO PRICE - not listed"); and any price update to £0 / empty is
+  refused (the old price stays). This is on top of the r77 check in the listing step.
+
 - **2026-12-29 (r77)** – Owner: some products were listed at £0 (legal risk in the UK) - delete them from the
   store and the database now, and never list a product without a price again. Listing now leaves out variants
   without a supplier price and does not list a product with no priced variant at all (status "NO PRICE - not

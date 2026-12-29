@@ -52,7 +52,7 @@ logging.getLogger().addHandler(_ErrorCounter())
 logging.getLogger("urllib3").setLevel(logging.ERROR)  # hide harmless "Retrying..." noise after Ctrl+C
 log = logging.getLogger("main")
 
-VERSION = "2026-12-28 r76"  # printed at every start: tells you which version of the code is running
+VERSION = "2026-12-29 r77"  # printed at every start: tells you which version of the code is running
 
 
 def get_scraper_class(name):
@@ -974,6 +974,100 @@ def cmd_reset_all(args):
         log.info("Next: list them again from the database with  main.py upload <supplier>  (no scraping).")
 
 
+def cmd_delete_zero_price(args):
+    """ONE-TIME clean-up of £0 prices (owner, 2026-12-29): reads every variant in Shopify; a product whose
+    variants are ALL £0 is deleted (and its supplier table rows), a product with only SOME £0 variants loses
+    just those variants. Supplier table rows with no price that were never listed are deleted too.
+    Without --confirm: only shows the list."""
+    import json as _json
+    from core import db
+    from core.shopify import ShopifyError, money
+    if not _need_mysql():
+        return
+    shop = _shop()
+    if not shop:
+        return
+    log.info("Supplier scraper version %s - products with a £0 price%s", VERSION,
+             "" if args.confirm else " (preview only, nothing is deleted)")
+    zero, total = {}, {}
+    cur = None
+    try:
+        while True:
+            dd = shop.gql("query($a: String) { productVariants(first: 250, after: $a) { nodes { id sku price "
+                          "product { id title status } } pageInfo { hasNextPage endCursor } } }", {"a": cur})
+            pv = dd["productVariants"]
+            for v in pv["nodes"]:
+                pid = v["product"]["id"]
+                total[pid] = total.get(pid, 0) + 1
+                m = money(v.get("price"))
+                if m is None or float(m) <= 0:
+                    zero.setdefault(pid, {"title": v["product"]["title"], "status": v["product"]["status"],
+                                          "variants": []})["variants"].append((v["id"], v.get("sku") or ""))
+            if not pv["pageInfo"]["hasNextPage"]:
+                break
+            cur = pv["pageInfo"]["endCursor"]
+    except (ShopifyError, KeyError, TypeError) as e:
+        log.error("Could not read the Shopify variants: %s - nothing done", e)
+        return
+    whole = [pid for pid, z in zero.items() if len(z["variants"]) >= total.get(pid, 0)]
+    part = [pid for pid in zero if pid not in whole]
+    d = db.database()
+    never = []      # supplier table rows without a Shopify product and without any price
+    for name in config.SUPPLIERS:
+        t = db.table(name)
+        for rid, price, vjson in d.execute(f"SELECT id, price, variants_json FROM `{t}` WHERE shopify_id=''").fetchall():
+            prices = [price]
+            try:
+                prices += [v.get("price") for v in _json.loads(vjson or "[]") or [] if isinstance(v, dict)]
+            except ValueError:
+                pass
+            if not any(float(money(x) or 0) > 0 for x in prices):
+                never.append((t, rid))
+    for pid in whole[:40]:
+        log.info("  DELETE product %s  %-60s %s", pid.rsplit("/", 1)[-1], zero[pid]["title"][:60], zero[pid]["status"])
+    if len(whole) > 40:
+        log.info("  ... and %d more products", len(whole) - 40)
+    for pid in part[:40]:
+        log.info("  remove %d £0 variant(s) of %s  %s", len(zero[pid]["variants"]), pid.rsplit("/", 1)[-1],
+                 zero[pid]["title"][:60])
+    log.info("Shopify: %d products are £0 in every variant (deleted with their table rows), %d products have "
+             "some £0 variants (only those variants removed). Tables: %d never-listed rows without a price.",
+             len(whole), len(part), len(never))
+    if not args.confirm:
+        log.info("Nothing changed. To do it run:  .venv/bin/python main.py delete-zero-price --confirm")
+        return
+    try:
+        done = shop.delete_products(whole) if whole else []
+    except ShopifyError as e:
+        log.error("Stopped: %s", e)
+        return
+    log.info("Deleted %d of %d £0 products from Shopify", len(done), len(whole))
+    gone = {x.rsplit("/", 1)[-1] for x in done}
+    for name in config.SUPPLIERS:
+        t = db.table(name)
+        for num in gone:
+            d.execute(f"DELETE FROM `{t}` WHERE shopify_id=%s", (num,))
+        d.commit()
+    for t, rid in never:
+        d.execute(f"DELETE FROM `{t}` WHERE id=%s", (rid,))
+    d.commit()
+    log.info("Deleted the table rows of those products + %d never-listed rows without a price", len(never))
+    fixed = 0
+    for pid in part:
+        try:
+            r = shop.gql("mutation($p: ID!, $v: [ID!]!) { productVariantsBulkDelete(productId: $p, variantsIds: $v) "
+                         "{ userErrors { field message } } }", {"p": pid, "v": [v for v, _ in zero[pid]["variants"]]})
+            errs = r["productVariantsBulkDelete"]["userErrors"]
+            if errs:
+                log.warning("  %s: %s", zero[pid]["title"][:60], errs[0].get("message"))
+            else:
+                fixed += 1
+        except (ShopifyError, KeyError, TypeError) as e:
+            log.warning("  %s: %s", zero[pid]["title"][:60], e)
+    log.info("Removed the £0 variants of %d of %d products", fixed, len(part))
+    log.info("Done. From now on products / variants without a price are never listed.")
+
+
 def cmd_db_check(args):
     """Test the MySQL connection and show how many products each supplier has in the database."""
     if not _need_mysql():
@@ -1120,6 +1214,11 @@ def main():
     s.add_argument("--confirm", action="store_true", help="really do it (permanent in Shopify)")
     s.add_argument("--empty-tables", action="store_true", help="also empty the supplier tables completely")
     s.set_defaults(fn=cmd_reset_all)
+
+    s = sub.add_parser("delete-zero-price", help="ONE-TIME: delete £0 products from Shopify + the tables, remove "
+                                                  "£0 variants (preview first; --confirm does it)")
+    s.add_argument("--confirm", action="store_true", help="really delete (permanent)")
+    s.set_defaults(fn=cmd_delete_zero_price)
 
     s = sub.add_parser("fix-photos", help="re-add photos Shopify failed to download on listed products")
     s.add_argument("supplier", nargs="+", choices=choices, help="one or more suppliers, or: all")

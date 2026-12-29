@@ -188,6 +188,13 @@ logs kept 60 days, debug files 14 days, webhook log max 6 × 5 MB, `apt-get clea
 
 Newest first. Each entry: date – what was asked – what changed.
 
+- **2026-12-29 (r77)** – Owner: some products were listed at £0 (legal risk in the UK) - delete them from the
+  store and the database now, and never list a product without a price again. Listing now leaves out variants
+  without a supplier price and does not list a product with no priced variant at all (status "NO PRICE - not
+  listed"). New one-time command `delete-zero-price`: reads every variant in Shopify; products £0 in every
+  variant are deleted with their table rows, products with only some £0 variants lose just those variants,
+  never-listed rows without a price are deleted. The daily price update already never sends a £0 price.
+
 - **2026-12-28 (r76)** – After the reset the store was empty, and the app has no read_locations permission:
   the stock location was taken from existing products, so Beehive's relisting said "stock NOT set (no stock
   location)" (products created without stock). Now the location is remembered in `data/shopify_location.txt`,

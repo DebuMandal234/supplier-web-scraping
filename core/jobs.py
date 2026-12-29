@@ -68,6 +68,21 @@ def _ai_description(name, sheet, r, d, p):
     return True
 
 
+def _priced_only(p):
+    """Never list a product (or a variant) without a price (UK: a £0 price is a legal risk). Variants with no
+    supplier price are left out; returns False when no variant has a price (then the product is not listed)."""
+    def ok(v):
+        m = money((v or {}).get("price") or p.price)
+        return m is not None and float(m) > 0
+    vs = list(p.variants or [])
+    if not vs:
+        return ok({})
+    keep = [v for v in vs if ok(v)]
+    if len(keep) != len(vs):
+        p.variants = keep
+    return bool(keep)
+
+
 def upload_rows(name, sheet, shop, rows):
     """Create the products of these Excel rows in Shopify (ONE API call for the batch) and write their IDs
     to column A."""
@@ -78,6 +93,13 @@ def upload_rows(name, sheet, shop, rows):
             continue
         p = product_from_row(d)
         p.supplier = p.supplier or name
+        n_var = len(p.variants or [])
+        if not _priced_only(p):
+            sheet.set(r, STATUS_LABEL, f"NO PRICE - not listed {_now()}")
+            log.warning("[%s]   no price at the supplier - NOT listed: %s", name, p.title)
+            continue
+        if len(p.variants or []) < n_var:
+            log.warning("[%s]   %d variant(s) without a price left out: %s", name, n_var - len(p.variants), p.title)
         if not _ai_description(name, sheet, r, d, p):
             continue                       # rewrite failed: waits, tried again on the next run
         batch.append((r, p))
